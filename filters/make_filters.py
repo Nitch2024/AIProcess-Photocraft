@@ -1,0 +1,118 @@
+"""Writes the Filter > AI Upscale entries: one JSON file per upscaler and size, with the
+options shown in PhotoCraft's dialog. Run from this folder: python make_filters.py
+(it replaces the .json files here).
+
+Only models made for an entry's size are offered in it (no multi-pass or fitted output).
+Denoise choices are sorted alphabetically (numbers in natural order), tile sizes
+numerically with Auto first."""
+import json
+import re
+from pathlib import Path
+
+here = Path(__file__).parent
+CUGAN = "realcugan-ncnn-vulkan-20220728-windows/realcugan-ncnn-vulkan.exe"
+ESRGAN = "realesrgan-ncnn-vulkan-v0.2.0-windows/realesrgan-ncnn-vulkan.exe"
+REALSR = "realsr-ncnn-vulkan-20220728-windows/realsr-ncnn-vulkan.exe"
+SRMD = "srmd-ncnn-vulkan-20220728-windows/srmd-ncnn-vulkan.exe"
+WAIFU = "waifu2x-ncnn-vulkan-20250504-windows/waifu2x-ncnn-vulkan.exe"
+STEPPE = "Steppe/sd-cli.exe"
+NCNN_IO = ["-i", "{input}", "-o", "{output}"]
+files = {}
+
+
+def natural(label):
+    """Alphabetical, with numbers compared as numbers ("Denoise 2" before "Denoise 10")."""
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", label)]
+
+
+def denoise(choices, default):
+    return {"type": "choice", "default": default, "choices": dict(sorted(choices.items(), key=lambda kv: natural(kv[0])))}
+
+
+def tile(sizes, auto_value, default="Auto"):
+    """Tile size choice: Auto first, then the sizes in numeric order."""
+    choices = {"Auto": auto_value, **{str(n): str(n) for n in sorted(sizes)}}
+    return {"type": "choice", "default": default, "showInLayerName": False, "choices": choices}
+
+
+NCNN_TILE = tile([32, 64, 128, 256, 512], "0")  # ncnn-vulkan tools: -t 0 = automatic
+
+
+def entry(stem, label, description, scale, command, args, options, progress="percent", requires=None):
+    f = {"label": label, "description": description, "scale": scale, "command": command,
+         "args": args, "progress": progress, "options": options}
+    if requires:
+        f["requires"] = requires
+    files[stem] = f
+
+
+# Steppe (stable-diffusion.cpp latent upscalers): x2 models. sd-cli has no "auto" tile
+# size (0 disables tiling), so Auto leaves the option out and sd-cli uses its default.
+steppe_models = {
+    "Wan 200m": {"model": "steppe_wan_2_1_200M_1step", "vae": "wan_2.1_vae"},
+    "Wan 20m lite": {"model": "steppe_wan_2_1_20M_1step", "vae": "wan_2.1_vae"},
+    "Flux.2 200m": {"model": "steppe_flux_2_200M_1step", "vae": "flux2-vae"},
+    "Flux.2 20m lite": {"model": "steppe_flux_2_20M_1step", "vae": "flux2-vae"},
+}
+steppe_tile = {"type": "choice", "default": "Auto", "showInLayerName": False,
+               "choices": {"Auto": [], **{str(n): ["--upscale-tile-size", str(n)] for n in (32, 64, 128)}}}
+entry("10-steppe-x2", "Steppe x2", "Steppe latent upscaler (stable-diffusion.cpp)", 2, STEPPE,
+      ["-M", "upscale", "--upscale-model", "{command_dir}/models/steppe/{model.model}.safetensors",
+       "--vae", "{command_dir}/models/vae/{model.vae}.safetensors", "-i", "{input}", "-o", "{output}", "{tileSize}"],
+      {"model": {"type": "choice", "default": "Wan 200m", "choices": steppe_models}, "tileSize": steppe_tile},
+      progress="sd-cli",
+      requires=["{command_dir}/models/steppe/{model.model}.safetensors", "{command_dir}/models/vae/{model.vae}.safetensors"])
+
+# Real-CUGAN: -n -1 loads the "conservative" model and 0 "no-denoise" (despite its README).
+cugan_noise = {"No denoise": {"value": "0", "file": "no-denoise"}, "Conservative": {"value": "-1", "file": "conservative"},
+               "Denoise 1x": {"value": "1", "file": "denoise1x"}, "Denoise 2x": {"value": "2", "file": "denoise2x"},
+               "Denoise 3x": {"value": "3", "file": "denoise3x"}}
+cugan = {2: (["Standard", "Pro", "Basic"], list(cugan_noise)),
+         3: (["Standard", "Pro"], ["No denoise", "Conservative", "Denoise 3x"]),
+         4: (["Standard"], ["No denoise", "Conservative", "Denoise 3x"])}
+for scale, (models, noises) in cugan.items():
+    entry(f"20-realcugan-x{scale}", f"Real-CUGAN x{scale}", "Real-CUGAN (anime and illustrations)", scale, CUGAN,
+          NCNN_IO + ["-s", str(scale), "-m", "{model}", "-n", "{denoise}", "-t", "{tileSize}"],
+          {"model": {"type": "choice", "default": "Standard",
+                     "choices": {m: {"Standard": "models-se", "Pro": "models-pro", "Basic": "models-nose"}[m] for m in models}},
+           "denoise": denoise({n: cugan_noise[n] for n in noises}, "No denoise"),
+           "tileSize": NCNN_TILE},
+          requires=[f"{{command_dir}}/{{model}}/up{scale}x-{{denoise.file}}.bin"])
+
+# Real-ESRGAN: Anime video v3 has x2, x3 and x4 models; the others are x4 only.
+x4_models = {"General (x4plus)": "realesrgan-x4plus", "Anime (x4plus anime)": "realesrgan-x4plus-anime",
+             "General v3": "RealESRGAN_General_x4_v3", "Anime sharp": "AnimeSharp-4x", "Ultra sharp": "UltraSharp-4x"}
+esrgan = {2: {"Anime video v3": ["-n", "realesr-animevideov3", "-s", "2"]},
+          3: {"Anime video v3": ["-n", "realesr-animevideov3", "-s", "3"]},
+          4: {**{k: ["-n", v, "-s", "4"] for k, v in x4_models.items()}, "Anime video v3": ["-n", "realesr-animevideov3", "-s", "4"]}}
+for scale, models in esrgan.items():
+    entry(f"30-realesrgan-x{scale}", f"Real-ESRGAN x{scale}", "Real-ESRGAN", scale, ESRGAN,
+          NCNN_IO + ["{model}", "-t", "{tileSize}"],
+          {"model": {"type": "choice", "default": next(iter(models)), "choices": models}, "tileSize": NCNN_TILE})
+
+# RealSR: x4 models only.
+entry("40-realsr-x4", "RealSR x4", "RealSR (photos)", 4, REALSR, NCNN_IO + ["-s", "4", "-m", "{model}", "-t", "{tileSize}"],
+      {"model": {"type": "choice", "default": "Photos with jpeg artifacts",
+                 "choices": {"Photos with jpeg artifacts": "models-DF2K_JPEG", "Clean photos": "models-DF2K"}},
+       "tileSize": NCNN_TILE})
+
+# SRMD: x2, x3 and x4 models; denoise level -1 uses the noise-free model; default 3.
+srmd_noise = {"None (noise-free model)": "-1", **{f"Denoise {n}": str(n) for n in range(11)}}
+for scale in (2, 3, 4):
+    entry(f"50-srmd-x{scale}", f"SRMD x{scale}", "SRMD", scale, SRMD,
+          NCNN_IO + ["-s", str(scale), "-m", "models-srmd", "-n", "{denoise}", "-t", "{tileSize}"],
+          {"denoise": denoise(srmd_noise, "Denoise 3"), "tileSize": NCNN_TILE})
+
+# waifu2x: x2 models.
+waifu_models = {"Cunet": "models-cunet", "Upconv7 anime": "models-upconv_7_anime_style_art_rgb", "Upconv7 photo": "models-upconv_7_photo"}
+waifu_noise = {"No denoise": "-1", "Denoise 0": "0", "Denoise 1": "1", "Denoise 2": "2", "Denoise 3": "3"}
+entry("60-waifu2x-x2", "waifu2x x2", "waifu2x (anime and illustrations)", 2, WAIFU,
+      NCNN_IO + ["-s", "2", "-m", "{model}", "-n", "{denoise}", "-t", "{tileSize}"],
+      {"model": {"type": "choice", "default": "Cunet", "choices": waifu_models},
+       "denoise": denoise(waifu_noise, "Denoise 0"), "tileSize": NCNN_TILE})
+
+for old in here.glob("*.json"):
+    old.unlink()
+for stem, f in files.items():
+    (here / f"{stem}.json").write_text(json.dumps(f, indent=2) + "\n", encoding="utf-8")
+print(len(files), "filter files written:", ", ".join(files))

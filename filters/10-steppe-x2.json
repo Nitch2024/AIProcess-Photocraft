@@ -1,0 +1,68 @@
+{
+  "label": "Steppe x2",
+  "description": "Steppe latent upscaler (stable-diffusion.cpp)",
+  "scale": 2,
+  "command": "Steppe/sd-cli.exe",
+  "args": [
+    "-M",
+    "upscale",
+    "--upscale-model",
+    "{command_dir}/models/steppe/{model.model}.safetensors",
+    "--vae",
+    "{command_dir}/models/vae/{model.vae}.safetensors",
+    "-i",
+    "{input}",
+    "-o",
+    "{output}",
+    "{tileSize}"
+  ],
+  "progress": "sd-cli",
+  "options": {
+    "model": {
+      "type": "choice",
+      "default": "Wan 200m",
+      "choices": {
+        "Wan 200m": {
+          "model": "steppe_wan_2_1_200M_1step",
+          "vae": "wan_2.1_vae"
+        },
+        "Wan 20m lite": {
+          "model": "steppe_wan_2_1_20M_1step",
+          "vae": "wan_2.1_vae"
+        },
+        "Flux.2 200m": {
+          "model": "steppe_flux_2_200M_1step",
+          "vae": "flux2-vae"
+        },
+        "Flux.2 20m lite": {
+          "model": "steppe_flux_2_20M_1step",
+          "vae": "flux2-vae"
+        }
+      }
+    },
+    "tileSize": {
+      "type": "choice",
+      "default": "Auto",
+      "showInLayerName": false,
+      "choices": {
+        "Auto": [],
+        "32": [
+          "--upscale-tile-size",
+          "32"
+        ],
+        "64": [
+          "--upscale-tile-size",
+          "64"
+        ],
+        "128": [
+          "--upscale-tile-size",
+          "128"
+        ]
+      }
+    }
+  },
+  "requires": [
+    "{command_dir}/models/steppe/{model.model}.safetensors",
+    "{command_dir}/models/vae/{model.vae}.safetensors"
+  ]
+}

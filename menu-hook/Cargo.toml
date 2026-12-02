@@ -1,0 +1,16 @@
+[package]
+name = "steppe_menu"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+panic = "abort"
+opt-level = 2
+
+[dependencies]
+hmac = "0.12"
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"

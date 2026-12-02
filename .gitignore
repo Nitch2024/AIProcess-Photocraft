@@ -1,0 +1,4 @@
+target/
+__pycache__/
+dxgi-wrapper/
+*.log

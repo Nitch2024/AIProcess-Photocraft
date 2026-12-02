@@ -1,0 +1,42 @@
+{
+  "label": "RealSR x4",
+  "description": "RealSR (photos)",
+  "scale": 4,
+  "command": "realsr-ncnn-vulkan-20220728-windows/realsr-ncnn-vulkan.exe",
+  "args": [
+    "-i",
+    "{input}",
+    "-o",
+    "{output}",
+    "-s",
+    "4",
+    "-m",
+    "{model}",
+    "-t",
+    "{tileSize}"
+  ],
+  "progress": "percent",
+  "options": {
+    "model": {
+      "type": "choice",
+      "default": "Photos with jpeg artifacts",
+      "choices": {
+        "Photos with jpeg artifacts": "models-DF2K_JPEG",
+        "Clean photos": "models-DF2K"
+      }
+    },
+    "tileSize": {
+      "type": "choice",
+      "default": "Auto",
+      "showInLayerName": false,
+      "choices": {
+        "Auto": "0",
+        "32": "32",
+        "64": "64",
+        "128": "128",
+        "256": "256",
+        "512": "512"
+      }
+    }
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "label": "waifu2x x2",
+  "description": "waifu2x (anime and illustrations)",
+  "scale": 2,
+  "command": "waifu2x-ncnn-vulkan-20250504-windows/waifu2x-ncnn-vulkan.exe",
+  "args": [
+    "-i",
+    "{input}",
+    "-o",
+    "{output}",
+    "-s",
+    "2",
+    "-m",
+    "{model}",
+    "-n",
+    "{denoise}",
+    "-t",
+    "{tileSize}"
+  ],
+  "progress": "percent",
+  "options": {
+    "model": {
+      "type": "choice",
+      "default": "Cunet",
+      "choices": {
+        "Cunet": "models-cunet",
+        "Upconv7 anime": "models-upconv_7_anime_style_art_rgb",
+        "Upconv7 photo": "models-upconv_7_photo"
+      }
+    },
+    "denoise": {
+      "type": "choice",
+      "default": "Denoise 0",
+      "choices": {
+        "Denoise 0": "0",
+        "Denoise 1": "1",
+        "Denoise 2": "2",
+        "Denoise 3": "3",
+        "No denoise": "-1"
+      }
+    },
+    "tileSize": {
+      "type": "choice",
+      "default": "Auto",
+      "showInLayerName": false,
+      "choices": {
+        "Auto": "0",
+        "32": "32",
+        "64": "64",
+        "128": "128",
+        "256": "256",
+        "512": "512"
+      }
+    }
+  }
+}

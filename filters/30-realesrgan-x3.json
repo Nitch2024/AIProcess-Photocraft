@@ -1,0 +1,43 @@
+{
+  "label": "Real-ESRGAN x3",
+  "description": "Real-ESRGAN",
+  "scale": 3,
+  "command": "realesrgan-ncnn-vulkan-v0.2.0-windows/realesrgan-ncnn-vulkan.exe",
+  "args": [
+    "-i",
+    "{input}",
+    "-o",
+    "{output}",
+    "{model}",
+    "-t",
+    "{tileSize}"
+  ],
+  "progress": "percent",
+  "options": {
+    "model": {
+      "type": "choice",
+      "default": "Anime video v3",
+      "choices": {
+        "Anime video v3": [
+          "-n",
+          "realesr-animevideov3",
+          "-s",
+          "3"
+        ]
+      }
+    },
+    "tileSize": {
+      "type": "choice",
+      "default": "Auto",
+      "showInLayerName": false,
+      "choices": {
+        "Auto": "0",
+        "32": "32",
+        "64": "64",
+        "128": "128",
+        "256": "256",
+        "512": "512"
+      }
+    }
+  }
+}

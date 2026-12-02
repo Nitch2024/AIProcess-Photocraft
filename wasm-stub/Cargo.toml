@@ -1,0 +1,17 @@
+[package]
+name = "steppe_stub"
+version = "0.1.0"
+edition = "2021"
+
+# A PhotoCraft .wasm plug-in that does nothing to the pixels. The Steppe DLL copies it
+# once per Filter > Steppe entry, writes that entry's manifest into MANIFEST, and
+# installs it, so PhotoCraft draws the entry's option dialog. Build with:
+#   cargo build --release --target wasm32-unknown-unknown
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = "s"
+panic = "abort"
+lto = true
