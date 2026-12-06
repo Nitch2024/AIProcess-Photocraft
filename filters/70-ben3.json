@@ -1,0 +1,37 @@
+{
+  "label": "BEN3",
+  "description": "BEN3 background removal by Prama LLC",
+  "scale": 1,
+  "command": "BEN3/sd-cli.exe",
+  "args": [
+    "-M",
+    "remove_bg",
+    "-m",
+    "{command_dir}/models/matting/ben3.pth",
+    "-i",
+    "{input}",
+    "-o",
+    "{output}",
+    "--matting-size",
+    "{mattingSize}"
+  ],
+  "progress": "sd-cli",
+  "options": {
+    "mattingSize": {
+      "type": "choice",
+      "default": "1024",
+      "showInLayerName": false,
+      "choices": {
+        "512": "512",
+        "768": "768",
+        "1024": "1024",
+        "1536": "1536",
+        "2048": "2048"
+      }
+    }
+  },
+  "menu": "AI Remove Background",
+  "requires": [
+    "{command_dir}/models/matting/ben3.pth"
+  ]
+}

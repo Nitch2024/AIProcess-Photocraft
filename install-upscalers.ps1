@@ -11,6 +11,9 @@
      plugins\steppe\Steppe. An older Steppe there is replaced (models are kept).
   3. The Steppe weights and VAEs, from Hugging Face (the same files and URLs as the
      release's GetModelWeight.py), into plugins\steppe\Steppe\models.
+  4. BEN3 background removal (its own sd-cli build), release v0.1.0-ben3 of
+     https://github.com/Nitch2024/stable-diffusion.cpp-ben3, into plugins\steppe\BEN3,
+     and its weights (ben3.pth, 443 MB, from https://huggingface.co/PramaLLC/BEN3).
 
   Files already complete are skipped and interrupted downloads resume, so the script can
   be run again at any time. It asks for administrator rights itself (Program Files).
@@ -21,7 +24,7 @@
   Groups: wan, flux2, h3, base, all. Default: wan flux2 h3.
 
 .PARAMETER Skip
-  Parts to leave out: AIProcess, Steppe, Weights.
+  Parts to leave out: AIProcess, Steppe, Weights (Steppe's), BEN3.
 
 .PARAMETER Force
   Download and reinstall the AIProcess upscalers and sd-cli even if already installed
@@ -39,7 +42,7 @@
 #>
 param(
     [string[]]$SteppeModels = @("wan", "flux2", "h3"),
-    [ValidateSet("AIProcess", "Steppe", "Weights")][string[]]$Skip = @(),
+    [ValidateSet("AIProcess", "Steppe", "Weights", "BEN3")][string[]]$Skip = @(),
     [switch]$Force,
     [string]$PhotoCraftDir = $PSScriptRoot
 )
@@ -49,6 +52,9 @@ $ProgressPreference = "SilentlyContinue"   # Invoke-WebRequest is very slow with
 
 $AIProcessZip = "https://github.com/Nitch2024/AIProcess/archive/refs/heads/main.zip"
 $SteppeVersion = "v0.2.0-steppe"
+$Ben3Version = "v0.1.0-ben3"
+$Ben3Zip = "https://github.com/Nitch2024/stable-diffusion.cpp-ben3/releases/download/$Ben3Version/stable-diffusion.cpp-ben3-757a0be-win-x64-vulkan.zip"
+$Ben3Weights = "https://huggingface.co/PramaLLC/BEN3/resolve/main/ben3.pth"
 $SteppeZip = "https://github.com/Nitch2024/stable-diffusion.cpp-steppe/releases/download/$SteppeVersion/stable-diffusion.cpp-steppe-362ae4c-win-x64-vulkan.zip"
 $AIProcessTools = @(
     "realcugan-ncnn-vulkan-20220728-windows",
@@ -238,10 +244,33 @@ if ($Skip -notcontains "Weights") {
     }
 }
 
+if ($Skip -notcontains "BEN3") {
+    # BEN3\ben3-version.txt records the installed release, as for Steppe.
+    $ben3Dir = Join-Path $plugin "BEN3"
+    $ben3VersionFile = Join-Path $ben3Dir "ben3-version.txt"
+    $haveBen3 = (Test-Path (Join-Path $ben3Dir "sd-cli.exe")) -and
+        (Test-Path $ben3VersionFile) -and ((Get-Content $ben3VersionFile -Raw).Trim() -eq $Ben3Version)
+    if ($haveBen3 -and -not $Force) {
+        Write-Host "`n[BEN3 sd-cli $Ben3Version] already installed (use -Force to reinstall)"
+    } else {
+        Write-Host "`n[BEN3 sd-cli $Ben3Version] $Ben3Zip"
+        try {
+            $zip = Join-Path $downloads (Split-Path $Ben3Zip -Leaf)
+            Save-Url $Ben3Zip $zip
+            Expand-Into $zip $ben3Dir @()
+            Set-Content -Path $ben3VersionFile -Value $Ben3Version -Encoding ascii
+            Remove-Item -Force $zip
+        } catch { Write-Host "  failed: $_" -ForegroundColor Red; $failed += "BEN3" }
+    }
+    Write-Host "`n[BEN3 weights] ben3.pth"
+    try { Save-Url $Ben3Weights (Join-Path $ben3Dir "models\matting\ben3.pth") }
+    catch { Write-Host "  failed: $_" -ForegroundColor Red; $failed += "BEN3 weights" }
+}
+
 if ((Test-Path $downloads) -and -not (Get-ChildItem $downloads)) { Remove-Item $downloads }
 Write-Host ""
 if ($failed) {
     Write-Host "Failed: $($failed -join ', '). Run the script again to retry (downloads resume)." -ForegroundColor Red
     exit 1
 }
-Write-Host "Done. Restart PhotoCraft to use the Filter > AI Upscale menu." -ForegroundColor Green
+Write-Host "Done. Restart PhotoCraft to use the Filter > AI Upscale and AI Remove Background menus." -ForegroundColor Green

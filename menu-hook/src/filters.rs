@@ -6,7 +6,8 @@
 //! {
 //!   "label": "Real-CUGAN x2",
 //!   "description": "Anime-style upscaler",          // optional
-//!   "submenu": "More",                              // optional: Filter > Steppe > More > label
+//!   "menu": "AI Upscale",                           // optional: the Filter submenu (default AI Upscale)
+//!   "submenu": "More",                              // optional: Filter > AI Upscale > More > label
 //!   "scale": 2,                                     // or [width, height] multipliers
 //!   "command": "realcugan/realcugan-ncnn-vulkan.exe", // absolute, or relative to plugins\steppe
 //!   "args": ["-i", "{input}", "-o", "{output}", "-s", "2", "-m", "{model}", "-n", "{denoise}"],
@@ -75,7 +76,9 @@ pub struct Filter {
     pub command: PathBuf,
     pub args: Vec<String>,
     pub progress: Progress,
-    /// Optional third menu level: Filter > AI Upscale > <submenu> > <label>.
+    /// The Filter submenu the entry goes in ("menu", default "AI Upscale").
+    pub menu: String,
+    /// Optional third menu level: Filter > <menu> > <submenu> > <label>.
     pub submenu: Option<String>,
     pub options: Vec<Opt>,
     pub requires: Vec<String>,
@@ -225,6 +228,11 @@ fn parse(file: &Path) -> Result<Filter, String> {
         Value::Null => None,
         _ => return Err("\"submenu\" must be a non-empty string".into()),
     };
+    let menu = match &v["menu"] {
+        Value::String(s) if !s.trim().is_empty() => s.trim().to_string(),
+        Value::Null => "AI Upscale".to_string(),
+        _ => return Err("\"menu\" must be a non-empty string".into()),
+    };
     let options = match &v["options"] {
         Value::Object(m) => m.iter().map(|(k, o)| parse_opt(k, o)).collect::<Result<Vec<_>, _>>()?,
         Value::Null => Vec::new(),
@@ -241,6 +249,7 @@ fn parse(file: &Path) -> Result<Filter, String> {
         command,
         args,
         progress,
+        menu,
         submenu,
         options,
         requires: strings(&v["requires"], "\"requires\"")?,

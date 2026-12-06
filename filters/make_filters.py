@@ -38,9 +38,11 @@ def tile(sizes, auto_value, default="Auto"):
 NCNN_TILE = tile([32, 64, 128, 256, 512], "0")  # ncnn-vulkan tools: -t 0 = automatic
 
 
-def entry(stem, label, description, scale, command, args, options, progress="percent", requires=None):
+def entry(stem, label, description, scale, command, args, options, progress="percent", requires=None, menu=None):
     f = {"label": label, "description": description, "scale": scale, "command": command,
          "args": args, "progress": progress, "options": options}
+    if menu:
+        f["menu"] = menu
     if requires:
         f["requires"] = requires
     files[stem] = f
@@ -110,6 +112,17 @@ entry("60-waifu2x-x2", "waifu2x x2", "waifu2x (anime and illustrations)", 2, WAI
       NCNN_IO + ["-s", "2", "-m", "{model}", "-n", "{denoise}", "-t", "{tileSize}"],
       {"model": {"type": "choice", "default": "Cunet", "choices": waifu_models},
        "denoise": denoise(waifu_noise, "Denoise 0"), "tileSize": NCNN_TILE})
+
+# BEN3 (stable-diffusion.cpp-ben3): background removal, same size, RGBA cut-out.
+# Its own sd-cli build lives in BEN3\; the inference size is a multiple of 16.
+BEN3 = "BEN3/sd-cli.exe"
+entry("70-ben3", "BEN3", "BEN3 background removal by Prama LLC", 1, BEN3,
+      ["-M", "remove_bg", "-m", "{command_dir}/models/matting/ben3.pth", "-i", "{input}", "-o", "{output}",
+       "--matting-size", "{mattingSize}"],
+      {"mattingSize": {"type": "choice", "default": "1024", "showInLayerName": False,
+                       "choices": {str(n): str(n) for n in (512, 768, 1024, 1536, 2048)}}},
+      progress="sd-cli", menu="AI Remove Background",
+      requires=["{command_dir}/models/matting/ben3.pth"])
 
 for old in here.glob("*.json"):
     old.unlink()

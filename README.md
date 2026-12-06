@@ -13,6 +13,7 @@ Tested with PhotoCraft 0.24.1 on Windows.
 [Additional Real-ESRGAN weights by Nenotriple](https://github.com/Nenotriple/gimp_upscale)  
 [SRMD by Nihui](https://github.com/nihui/srmd-ncnn-vulkan)  
 [Steppe by TensorForger](https://github.com/TensorForger/ComfyUI-Steppe), run with [stable-diffusion.cpp by leejet](https://github.com/leejet/stable-diffusion.cpp)  
+[BEN3 background removal by Prama LLC](https://github.com/PramaLLC/BEN3), run with [stable-diffusion.cpp by leejet](https://github.com/leejet/stable-diffusion.cpp)  
 
 # Download Release and Install
 1. Close PhotoCraft
@@ -31,7 +32,7 @@ Tested with PhotoCraft 0.24.1 on Windows.
 
 # Usage
 1. Open an image
-2. Go to the Filter menu, then AI Upscale, then pick the algorithm and size you want
+2. Go to the Filter menu, then AI Upscale (pick the algorithm and size you want) or AI Remove Background (BEN3)
 3. Change the options as desired and click Ok
 
-The result is added as a new layer. Progress shows in the status bar.
+The result is added as a new layer (a transparent cut-out for background removal). Progress shows in the status bar.

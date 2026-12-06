@@ -154,19 +154,15 @@ pub(crate) fn message_when_ready(text: String, icon: u32) {
 
 // ---------------------------------------------------------------- our commands
 
-/// The menu all entries go in: Filter > AI Upscale.
-static FILTER_STEPPE: [RStr; 2] = [s("Filter"), s("AI Upscale")];
-
-/// The &[&str] menu path for a filter: Filter > Steppe, plus its optional submenu.
-/// Built once per filter at startup and kept for the life of the process.
+/// The &[&str] menu path for a filter: Filter > <menu> (AI Upscale by default), plus its
+/// optional submenu. Built once per filter at startup and kept for the life of the process.
 fn menu_path_for(f: &'static filters::Filter) -> RStr {
-    match &f.submenu {
-        None => RStr { ptr: FILTER_STEPPE.as_ptr() as *const u8, len: FILTER_STEPPE.len() },
-        Some(sub) => {
-            let path: &'static [RStr] = Box::leak(Box::new([FILTER_STEPPE[0], FILTER_STEPPE[1], RStr { ptr: sub.as_ptr(), len: sub.len() }]));
-            RStr { ptr: path.as_ptr() as *const u8, len: path.len() }
-        }
+    let mut path = vec![s("Filter"), RStr { ptr: f.menu.as_ptr(), len: f.menu.len() }];
+    if let Some(sub) = &f.submenu {
+        path.push(RStr { ptr: sub.as_ptr(), len: sub.len() });
     }
+    let path: &'static [RStr] = Box::leak(path.into_boxed_slice());
+    RStr { ptr: path.as_ptr() as *const u8, len: path.len() }
 }
 
 /// Message box over PhotoCraft's window, without blocking the UI thread.

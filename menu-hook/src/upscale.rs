@@ -247,10 +247,20 @@ fn apply_in_place(pc: &mut Control, doc: &Value, result: &Path, target: (u64, u6
             pc.exec("document.activate", json!({ "document": tmp_idx }))?;
             pc.exec("image.imageSize", json!({ "width": target.0, "height": target.1 }))?;
         }
+        let src = &before[src_idx];
+        if (src["width"].as_u64(), src["height"].as_u64()) != (Some(target.0), Some(target.1)) {
+            pc.exec("document.activate", json!({ "document": src_idx }))?;
+            pc.exec("image.imageSize", json!({ "width": target.0, "height": target.1 }))?;
+        }
+        // Copy the result's layer into the document as it is (transparency included,
+        // e.g. a background removal's cut-out); Apply Image is the fallback.
+        let copied = pc.exec("layer.copyToDocument", json!({ "source": tmp_idx, "document": src_idx, "name": layer_name }));
         pc.exec("document.activate", json!({ "document": src_idx }))?;
-        pc.exec("image.imageSize", json!({ "width": target.0, "height": target.1 }))?;
-        pc.exec("layer.new.layer", json!({ "name": layer_name }))?;
-        pc.exec("image.applyImage", json!({ "source": { "document": tmp_idx, "layer": "merged" }, "blending": "normal" }))?;
+        if let Err(e) = copied {
+            crate::log(&format!("layer.copyToDocument failed ({e}); using Apply Image"));
+            pc.exec("layer.new.layer", json!({ "name": layer_name }))?;
+            pc.exec("image.applyImage", json!({ "source": { "document": tmp_idx, "layer": "merged" }, "blending": "normal" }))?;
+        }
         Ok(())
     })();
     let closed = pc.exec("file.close", json!({ "document": tmp_idx, "save": "discard" }));
