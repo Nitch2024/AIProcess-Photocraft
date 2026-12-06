@@ -68,7 +68,19 @@ pub fn install_all_later() {
         let mut ok = 0;
         for f in filters::all() {
             let r = module_for(&f.manifest()).and_then(|m| {
-                pc.exec("plugin.install", json!({ "data": base64(&m), "replace": true }))
+                let data = base64(&m);
+                // PhotoCraft refuses commands while one of its modal dialogs (e.g. a
+                // startup prompt) is open: wait for it to close (up to 10 minutes).
+                let mut tries = 0;
+                loop {
+                    match pc.exec("plugin.install", json!({ "data": data, "replace": true })) {
+                        Err(e) if e.contains("modal dialog") && tries < 600 => {
+                            tries += 1;
+                            std::thread::sleep(std::time::Duration::from_secs(1));
+                        }
+                        r => break r,
+                    }
+                }
             });
             match r {
                 Ok(_) => ok += 1,
@@ -91,38 +103,50 @@ pub fn open_dialog(index: usize) {
         return;
     }
     std::thread::spawn(move || {
-        let r = crate::upscale::Control::connect().and_then(|mut pc| {
-            pc.call("ui.menu.invoke", json!({ "id": format!("plugin.filter.{id}") }))?;
-            // Plug-in dialogs get a Preview checkbox; our stub has nothing to preview.
-            // Clearing these two fields removes the checkbox (OK still works).
-            let dialogs = pc.call("ui.inspect", json!({}))?;
-            for d in dialogs["dialogs"].as_array().into_iter().flatten() {
-                if d["fields"]["id"].as_str() == Some(id.as_str()) {
-                    for field in ["__preview", "__filter"] {
-                        pc.call("ui.dialog.set", json!({ "dialog": d["id"], "field": field, "value": null }))?;
-                    }
-                    // PhotoCraft lists a choice's default first; put the entry's own order back.
-                    if let Some(spec) = d["fields"]["__spec"].as_str() {
-                        if let Some(fixed) = filters::all().iter().find(|f| f.id == id).and_then(|f| f.dialog_spec(spec)) {
-                            pc.call("ui.dialog.set", json!({ "dialog": d["id"], "field": "__spec", "value": fixed }))?;
-                        }
-                    }
-                    // Last options chosen for this entry (skipping ones it no longer has).
-                    for (field, value) in saved_options(&id) {
-                        if field != "id" && d["fields"].get(&field).is_some() {
-                            if let Err(e) = pc.call("ui.dialog.set", json!({ "dialog": d["id"], "field": field, "value": value })) {
-                                log(&format!("dialogs: could not restore {id}.{field} ({e})"));
-                            }
-                        }
-                    }
+        let mut pc = match crate::upscale::Control::connect()
+            .and_then(|mut pc| pc.call("ui.menu.invoke", json!({ "id": format!("plugin.filter.{id}") })).map(|_| pc))
+        {
+            Ok(pc) => pc,
+            Err(e) => {
+                log(&format!("dialogs: could not open the dialog for {id} ({e}); running with defaults"));
+                if let Some(i) = filters::all().iter().position(|f| f.id == id) {
+                    crate::upscale::start(i, json!({}));
+                }
+                return;
+            }
+        };
+        // The dialog is open: from here on, problems only cost a nicety, never the run.
+        let dialogs = match pc.call("ui.inspect", json!({})) {
+            Ok(d) => d,
+            Err(e) => return log(&format!("dialogs: could not inspect the dialog for {id} ({e})")),
+        };
+        for d in dialogs["dialogs"].as_array().into_iter().flatten() {
+            if d["fields"]["id"].as_str() != Some(id.as_str()) {
+                continue;
+            }
+            let mut set = |field: &str, value: serde_json::Value| {
+                if let Err(e) = pc.call("ui.dialog.set", json!({ "dialog": d["id"], "field": field, "value": value })) {
+                    log(&format!("dialogs: could not set {id}.{field} ({e})"));
+                }
+            };
+            // PhotoCraft 0.23 gives plug-in dialogs a Preview checkbox (our stub has
+            // nothing to preview); clearing these fields removes it. 0.24 has neither.
+            for field in ["__preview", "__filter"] {
+                if d["fields"].get(field).is_some() {
+                    set(field, json!(null));
                 }
             }
-            Ok(json!(null))
-        });
-        if let Err(e) = r {
-            log(&format!("dialogs: could not open the dialog for {id} ({e}); running with defaults"));
-            if let Some(i) = filters::all().iter().position(|f| f.id == id) {
-                crate::upscale::start(i, json!({}));
+            // 0.23 lists a choice's default first; put the entry's own order back.
+            if let Some(spec) = d["fields"]["__spec"].as_str() {
+                if let Some(fixed) = filters::all().iter().find(|f| f.id == id).and_then(|f| f.dialog_spec(spec)) {
+                    set("__spec", json!(fixed));
+                }
+            }
+            // Last options chosen for this entry (skipping ones it no longer has).
+            for (field, value) in saved_options(&id) {
+                if field != "id" && d["fields"].get(&field).is_some() {
+                    set(&field, value);
+                }
             }
         }
     });

@@ -3,7 +3,7 @@ PhotoCraft plug-in to run external local AI processing tools and filters
 
 This is an experimental build: PhotoCraft does not support, out of the box, plug-ins able to run accelerated AI models. This plug-in gets in by loading as a DLL next to `photocraft.exe` and hooking into PhotoCraft at runtime, so a PhotoCraft update may stop it from loading (it then shows a message and PhotoCraft runs normally).
 
-Tested with PhotoCraft 0.23.1 on Windows.
+Tested with PhotoCraft 0.24.1 on Windows.
 
 # Current supported tools
 [Real-CUGAN by Nihui](https://github.com/nihui/realcugan-ncnn-vulkan)  

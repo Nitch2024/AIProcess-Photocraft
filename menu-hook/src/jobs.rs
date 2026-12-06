@@ -5,7 +5,7 @@
 //! first frame we keep the one that is a live String in the real App. We detour a
 //! per-frame UI function (the job overlay, also found by scan.rs) only to run on the
 //! UI thread with the App pointer, and replace that String the way PhotoCraft does:
-//! free the old one on the process heap and store a new heap-allocated one.
+//! store a new String allocated with PhotoCraft's allocator (the old one is left allocated).
 
 use std::ffi::c_void;
 
@@ -21,9 +21,6 @@ static mut LAST: String = String::new();
 
 #[link(name = "kernel32")]
 extern "system" {
-    fn GetProcessHeap() -> *mut c_void;
-    fn HeapAlloc(h: *mut c_void, f: u32, n: usize) -> *mut u8;
-    fn HeapFree(h: *mut c_void, f: u32, p: *mut c_void) -> i32;
 }
 
 pub unsafe fn install(frame_fn: usize, candidates: Vec<(usize, usize)>) -> Result<(), String> {
@@ -130,16 +127,14 @@ unsafe fn set_status(app: *mut u8, (off, flag): (usize, usize), text: &str) -> R
     if cur == text.as_bytes() {
         return Ok(());
     }
-    let (cap, ptr, _) = read_header(field).ok_or(())?;
+    read_header(field).ok_or(())?;
     let s = field as *mut usize;
-    let new = if text.is_empty() { 1 as *mut u8 } else { HeapAlloc(GetProcessHeap(), 0, text.len()) };
+    let new = if text.is_empty() { 1 as *mut u8 } else { crate::pc_alloc(text.len(), 1) };
     if new.is_null() {
         return Ok(());
     }
     std::ptr::copy_nonoverlapping(text.as_ptr(), new, text.len());
-    if cap != 0 {
-        HeapFree(GetProcessHeap(), 0, ptr as *mut c_void);
-    }
+    // The old text (PhotoCraft's allocation) is left allocated: see pc_alloc.
     *s = text.len();
     *s.add(1) = new as usize;
     *s.add(2) = text.len();

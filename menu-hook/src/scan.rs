@@ -21,6 +21,8 @@ pub struct Found {
     pub registry_fn: usize,
     /// Per-frame UI function taking `&mut App` in rcx (draws the job overlay).
     pub frame_fn: Option<usize>,
+    /// PhotoCraft's allocator, `alloc(size, align) -> ptr` (its Rust global allocator).
+    pub alloc_fn: usize,
     /// Candidate (offset of the status bar `String` in App, offset of the flag cleared
     /// with it). Narrowed to one at runtime against the real App (jobs.rs).
     pub status: Option<Vec<(usize, usize)>>,
@@ -212,14 +214,33 @@ impl Image {
     /// loads the vtable's address with `lea`.
     pub fn closure_builders(&self, callee: usize) -> Vec<Range<usize>> {
         let mut headers = Vec::new();
+        // `callee` is call_once (FnOnce vtable, slot 3), call_mut (slot 4) or call
+        // (slot 5) depending on how the closure was boxed (PhotoCraft 0.24 uses Fn).
         for slot in self.pointer_slots(callee) {
-            let h = slot - 0x18;
-            let (size, align) = unsafe { (rd::<u64>(self.base + h + 8), rd::<u64>(self.base + h + 16)) };
-            if size < 0x10000 && matches!(align, 1 | 2 | 4 | 8 | 16) {
-                headers.push(h);
+            for back in [0x18, 0x20, 0x28] {
+                let Some(h) = slot.checked_sub(back) else { continue };
+                let (size, align) = unsafe { (rd::<u64>(self.base + h + 8), rd::<u64>(self.base + h + 16)) };
+                if size < 0x10000 && matches!(align, 1 | 2 | 4 | 8 | 16) && !headers.contains(&h) {
+                    headers.push(h);
+                }
             }
         }
         self.funcs_of(&self.lea_refs(&headers))
+    }
+
+    /// Functions with a direct `call rel32` to `target`.
+    pub fn direct_callers(&self, target: usize) -> Vec<Range<usize>> {
+        let t = self.bytes(&self.text);
+        let mut sites = Vec::new();
+        for i in 0..t.len().saturating_sub(5) {
+            if t[i] == 0xe8 {
+                let d = i32::from_le_bytes([t[i + 1], t[i + 2], t[i + 3], t[i + 4]]) as isize;
+                if (self.text.start + i + 5) as isize + d == target as isize {
+                    sites.push(self.text.start + i);
+                }
+            }
+        }
+        self.funcs_of(&sites)
     }
 
     pub fn code(&self, f: &Range<usize>) -> &'static [u8] {
@@ -291,7 +312,15 @@ pub unsafe fn locate(img: &Image) -> Result<Found, String> {
     let registry = one(cands, "the plug-in command list")?;
     prologue_len(img.code(&registry)).ok_or("the plug-in command list starts with unexpected code")?;
 
-    let mut found = Found { registry_fn: registry.start, frame_fn: None, status: None, status_problem: None };
+    // 1b. PhotoCraft's allocator: the command list allocates its Vec first,
+    //    `mov ecx, size; mov edx, 8; call alloc`. Memory handed to PhotoCraft must come
+    //    from it (0.24 uses mimalloc, not the Windows heap).
+    let code = img.code(&registry);
+    let alloc_fn = (0..code.len().saturating_sub(15))
+        .find(|&i| code[i] == 0xb9 && code[i + 5..i + 11] == [0xba, 8, 0, 0, 0, 0xe8])
+        .map(|i| (registry.start as i64 + i as i64 + 15 + i32::from_le_bytes(code[i + 11..i + 15].try_into().unwrap()) as i64) as usize)
+        .ok_or("could not find PhotoCraft's allocator")?;
+    let mut found = Found { registry_fn: registry.start, alloc_fn, frame_fn: None, status: None, status_problem: None };
     match locate_status(img) {
         Ok((frame, status)) => {
             found.frame_fn = Some(frame);
@@ -308,16 +337,25 @@ unsafe fn locate_status(img: &Image) -> Result<(usize, Vec<(usize, usize)>), Str
     //    the only one of those that also looks at "file.automate.batch" jobs.
     let working = img.find_data("Working\u{2026}".as_bytes());
     let batch = img.find_data(b"file.automate.batch");
-    let mut overlay = Vec::new();
+    //    PhotoCraft 0.24 dropped the batch check there; then the chain must lead to a
+    //    single function.
+    let mut chain = Vec::new();
     for f1 in img.funcs_of(&img.lea_refs(&working)) {
         for f2 in img.closure_builders(f1.start) {
-            for f3 in img.closure_builders(f2.start) {
-                if img.refers_to(&f3, &ranges(&batch, 19)) && !overlay.contains(&f3) {
-                    overlay.push(f3);
+            // 0.24.1 calls F2 directly instead of boxing it.
+            let mut outer = img.closure_builders(f2.start);
+            if outer.is_empty() {
+                outer = img.direct_callers(f2.start);
+            }
+            for f3 in outer {
+                if !chain.contains(&f3) {
+                    chain.push(f3);
                 }
             }
         }
     }
+    let with_batch: Vec<_> = chain.iter().filter(|f| img.refers_to(f, &ranges(&batch, 19))).cloned().collect();
+    let overlay = if with_batch.is_empty() { chain } else { with_batch };
     let overlay = one(overlay, "the per-frame job overlay")?;
     prologue_len(img.code(&overlay)).ok_or("the job overlay starts with unexpected code")?;
 

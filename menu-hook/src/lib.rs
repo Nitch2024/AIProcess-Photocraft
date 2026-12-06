@@ -88,9 +88,6 @@ extern "system" {
     fn VirtualAlloc(a: *mut c_void, n: usize, ty: u32, prot: u32) -> *mut u8;
     fn FlushInstructionCache(p: *mut c_void, a: *const c_void, n: usize) -> i32;
     fn GetCurrentProcess() -> *mut c_void;
-    fn GetProcessHeap() -> *mut c_void;
-    fn HeapAlloc(h: *mut c_void, f: u32, n: usize) -> *mut u8;
-    fn HeapFree(h: *mut c_void, f: u32, p: *mut c_void) -> i32;
 }
 #[link(name = "user32")]
 extern "system" {
@@ -103,6 +100,18 @@ const MEM_COMMIT_RESERVE: u32 = 0x3000;
 
 static mut EXE_BASE: usize = 0;
 static mut REGISTRY_ORIG: usize = 0;
+static mut PC_ALLOC: usize = 0;
+
+/// Allocates with PhotoCraft's own allocator, for memory PhotoCraft will own and free.
+/// Never free PhotoCraft's memory ourselves: with no matching free found, buffers we
+/// replace are left allocated (a few small ones per session).
+pub(crate) unsafe fn pc_alloc(size: usize, align: usize) -> *mut u8 {
+    if PC_ALLOC == 0 || size == 0 {
+        return std::ptr::null_mut();
+    }
+    let f: unsafe extern "win64" fn(usize, usize) -> *mut u8 = std::mem::transmute(PC_ALLOC);
+    f(size, align)
+}
 static mut SELF_DIR: Option<PathBuf> = None;
 
 pub(crate) fn log(msg: &str) {
@@ -258,8 +267,7 @@ unsafe extern "win64" fn plugin_registry_hook(out: *mut RVec) -> *mut RVec {
     };
     let extra = our_commands(validate);
     let n = v.len + extra.len();
-    let heap = GetProcessHeap();
-    let buf = HeapAlloc(heap, 0, n * std::mem::size_of::<CommandDesc>()) as *mut CommandDesc;
+    let buf = pc_alloc(n * std::mem::size_of::<CommandDesc>(), 8) as *mut CommandDesc;
     if buf.is_null() {
         return out;
     }
@@ -272,9 +280,7 @@ unsafe extern "win64" fn plugin_registry_hook(out: *mut RVec) -> *mut RVec {
             plugins::hook_plugin_run(&mut e.handler);
         }
     }
-    if v.cap != 0 {
-        HeapFree(heap, 0, v.ptr as *mut c_void);
-    }
+    // The old buffer (PhotoCraft's) is left allocated: see pc_alloc.
     v.ptr = buf;
     v.cap = n;
     v.len = n;
@@ -367,18 +373,22 @@ unsafe fn install() {
         Err(e) => return notify("The AI Upscale plug-in could not be loaded.", &e),
     };
     log(&format!(
-        "scan ({} ms): plug-in commands at {:#x}, frame fn {:?}, status {:?}",
+        "scan ({} ms): alloc {:#x}, plug-in commands at {:#x}, frame fn {:?}, status {:?}",
         t0.elapsed().as_millis(),
+        found.alloc_fn,
         found.registry_fn,
         found.frame_fn.map(|r| format!("{r:#x}")),
         found.status.as_ref().map(|v| v.iter().map(|(a, b)| format!("app+{a:#x}/+{b:#x}")).collect::<Vec<_>>())
     ));
+    PC_ALLOC = EXE_BASE + found.alloc_fn;
     match detour(found.registry_fn, plugin_registry_hook as usize) {
         Ok(t) => REGISTRY_ORIG = t,
         Err(e) => return notify("The AI Upscale plug-in could not be loaded.", &e),
     }
 
-    plugins::install_all_later();
+    if std::env::var_os("STEPPE_NO_DIALOGS").is_none() {
+        plugins::install_all_later();
+    }
     let status = match (found.frame_fn, found.status) {
         (Some(f), Some(s)) => jobs::install(f, s),
         _ => Err(found.status_problem.unwrap_or_default()),

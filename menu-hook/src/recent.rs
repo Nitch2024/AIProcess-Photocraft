@@ -12,13 +12,10 @@
 //! "Ours" means: inside %LOCALAPPDATA%\PhotoCraftSteppe and named steppe_*.png. Nothing
 //! else is ever removed; if the list can't be found, nothing is changed.
 
-use std::ffi::c_void;
 use std::sync::Mutex;
 
 #[link(name = "kernel32")]
 extern "system" {
-    fn GetProcessHeap() -> *mut c_void;
-    fn HeapFree(h: *mut c_void, f: u32, p: *mut c_void) -> i32;
 }
 
 /// Set by the upscale thread after it closed the temporary tab; handled on the next frame.
@@ -157,10 +154,7 @@ unsafe fn remove_ours(v: *mut usize, stride: usize) -> usize {
         let e = ptr + i * stride;
         let ours = elem_str(e).map_or(false, |b| std::str::from_utf8(&b).map_or(false, is_ours));
         if ours {
-            let Some((cap, buf, _)) = crate::jobs::read_header(e) else { break };
-            if cap != 0 {
-                HeapFree(GetProcessHeap(), 0, buf as *mut c_void);
-            }
+            // Its string buffer belongs to PhotoCraft's allocator: left allocated.
             std::ptr::copy((e + stride) as *const u8, e as *mut u8, (len - i - 1) * stride);
             len -= 1;
             removed += 1;
