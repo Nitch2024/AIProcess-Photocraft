@@ -1,20 +1,20 @@
 <#
 .SYNOPSIS
-  Downloads the upscalers and model weights used by the Filter > Steppe menu into
+  Downloads the upscalers and model weights used by the Filter > AI Upscale menu into
   plugins\steppe next to photocraft.exe.
 
 .DESCRIPTION
   1. AIProcess upscalers (Real-CUGAN, Real-ESRGAN, RealSR, SRMD, waifu2x: programs and
      models), from https://github.com/Nitch2024/AIProcess, into plugins\steppe\<tool>.
   2. Steppe for stable-diffusion.cpp (sd-cli.exe and its runtime DLLs), release
-     v0.1.1-steppe of https://github.com/Nitch2024/stable-diffusion.cpp-steppe, into
-     plugins\steppe\Steppe.
+     v0.2.0-steppe of https://github.com/Nitch2024/stable-diffusion.cpp-steppe, into
+     plugins\steppe\Steppe. An older Steppe there is replaced (models are kept).
   3. The Steppe weights and VAEs, from Hugging Face (the same files and URLs as the
      release's GetModelWeight.py), into plugins\steppe\Steppe\models.
 
   Files already complete are skipped and interrupted downloads resume, so the script can
   be run again at any time. It asks for administrator rights itself (Program Files).
-  The Filter > Steppe menu entries are the .json files in plugins\steppe.
+  The Filter > AI Upscale menu entries are the .json files in plugins\steppe.
 
 .PARAMETER SteppeModels
   Steppe weights to download: names or groups from GetModelWeight.py.
@@ -48,7 +48,8 @@ $ProgressPreference = "SilentlyContinue"   # Invoke-WebRequest is very slow with
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $AIProcessZip = "https://github.com/Nitch2024/AIProcess/archive/refs/heads/main.zip"
-$SteppeZip = "https://github.com/Nitch2024/stable-diffusion.cpp-steppe/releases/download/v0.1.1-steppe/stable-diffusion.cpp-steppe-6b4132a-win-x64-vulkan-v0.1.1.zip"
+$SteppeVersion = "v0.2.0-steppe"
+$SteppeZip = "https://github.com/Nitch2024/stable-diffusion.cpp-steppe/releases/download/$SteppeVersion/stable-diffusion.cpp-steppe-362ae4c-win-x64-vulkan.zip"
 $AIProcessTools = @(
     "realcugan-ncnn-vulkan-20220728-windows",
     "realesrgan-ncnn-vulkan-v0.2.0-windows",
@@ -199,15 +200,20 @@ if ($Skip -notcontains "AIProcess" -and $haveTools -and -not $Force) {
     } catch { Write-Host "  failed: $_" -ForegroundColor Red; $failed += "AIProcess" }
 }
 
-$haveSteppe = Test-Path (Join-Path $plugin "Steppe\sd-cli.exe")
+# Steppe\steppe-version.txt records the installed release; installs without it are older.
+$steppeDir = Join-Path $plugin "Steppe"
+$versionFile = Join-Path $steppeDir "steppe-version.txt"
+$haveSteppe = (Test-Path (Join-Path $steppeDir "sd-cli.exe")) -and
+    (Test-Path $versionFile) -and ((Get-Content $versionFile -Raw).Trim() -eq $SteppeVersion)
 if ($Skip -notcontains "Steppe" -and $haveSteppe -and -not $Force) {
-    Write-Host "`n[Steppe sd-cli v0.1.1] already installed (use -Force to reinstall)"
+    Write-Host "`n[Steppe sd-cli $SteppeVersion] already installed (use -Force to reinstall)"
 } elseif ($Skip -notcontains "Steppe") {
-    Write-Host "`n[Steppe sd-cli v0.1.1] $SteppeZip"
+    Write-Host "`n[Steppe sd-cli $SteppeVersion] $SteppeZip"
     try {
         $zip = Join-Path $downloads (Split-Path $SteppeZip -Leaf)
         Save-Url $SteppeZip $zip
-        Expand-Into $zip (Join-Path $plugin "Steppe") @()
+        Expand-Into $zip $steppeDir @()
+        Set-Content -Path $versionFile -Value $SteppeVersion -Encoding ascii
         Remove-Item -Force $zip
     } catch { Write-Host "  failed: $_" -ForegroundColor Red; $failed += "Steppe" }
 }
@@ -238,4 +244,4 @@ if ($failed) {
     Write-Host "Failed: $($failed -join ', '). Run the script again to retry (downloads resume)." -ForegroundColor Red
     exit 1
 }
-Write-Host "Done. Restart PhotoCraft to use the Filter > Steppe menu." -ForegroundColor Green
+Write-Host "Done. Restart PhotoCraft to use the Filter > AI Upscale menu." -ForegroundColor Green
