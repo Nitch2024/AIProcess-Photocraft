@@ -382,9 +382,6 @@ unsafe fn install() {
         Err(e) => return notify("The AI Upscale plug-in could not be loaded.", &e),
     }
 
-    if std::env::var_os("STEPPE_NO_DIALOGS").is_none() {
-        plugins::install_all_later();
-    }
     let status = match (found.frame_fn, found.status) {
         (Some(f), Some(s)) => jobs::install(f, s),
         _ => Err(found.status_problem.unwrap_or_default()),

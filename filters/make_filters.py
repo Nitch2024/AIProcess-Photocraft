@@ -124,6 +124,27 @@ entry("70-ben3", "BEN3", "BEN3 background removal by Prama LLC", 1, BEN3,
       progress="sd-cli", menu="AI Remove Background",
       requires=["{command_dir}/models/matting/ben3.pth"])
 
+# BiRefNet (same sd-cli as BEN3, v0.2.0-ben3): one entry, the model picked in the dialog,
+# each run at the size it was trained for. Labels avoid inner capitals (PhotoCraft
+# spaces them out).
+def bire(file, size, height=None):
+    return {"value": file, "file": file + ".safetensors", "size": str(size), "height": str(height or size)}
+birefnet_models = {
+    "General": bire("BiRefNet", 1024),
+    "Lite (fastest)": bire("BiRefNet_lite", 1024),
+    "Matting (hair, fur)": bire("BiRefNet-matting", 1024),
+    "Dynamic": bire("BiRefNet_dynamic", 1024),
+    "High resolution": bire("BiRefNet_HR", 2048),
+    "High resolution matting": bire("BiRefNet_HR-matting", 2048),
+    "Lite wide (2560x1440)": bire("BiRefNet_lite-2K", 2560, 1440),
+}
+entry("71-birefnet", "BiRefNet", "BiRefNet background removal by Peng Zheng et al.", 1, BEN3,
+      ["-M", "remove_bg", "-m", "{command_dir}/models/matting/{model.file}", "-i", "{input}", "-o", "{output}",
+       "--matting-size", "{model.size}", "--matting-height", "{model.height}"],
+      {"model": {"type": "choice", "default": "General", "choices": birefnet_models}},
+      progress="sd-cli", menu="AI Remove Background",
+      requires=["{command_dir}/models/matting/{model.file}"])
+
 for old in here.glob("*.json"):
     old.unlink()
 for stem, f in files.items():

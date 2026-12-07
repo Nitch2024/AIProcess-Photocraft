@@ -3,7 +3,7 @@ PhotoCraft plug-in to run external local AI processing tools and filters
 
 This is an experimental build: PhotoCraft does not support, out of the box, plug-ins able to run accelerated AI models. This plug-in gets in by loading as a DLL next to `photocraft.exe` and hooking into PhotoCraft at runtime, so a PhotoCraft update may stop it from loading (it then shows a message and PhotoCraft runs normally).
 
-Tested with PhotoCraft 0.24.1 on Windows.
+Tested with PhotoCraft 0.24.2 on Windows.
 
 # Current supported tools
 [Real-CUGAN by Nihui](https://github.com/nihui/realcugan-ncnn-vulkan)  
@@ -14,6 +14,7 @@ Tested with PhotoCraft 0.24.1 on Windows.
 [SRMD by Nihui](https://github.com/nihui/srmd-ncnn-vulkan)  
 [Steppe by TensorForger](https://github.com/TensorForger/ComfyUI-Steppe), run with [stable-diffusion.cpp by leejet](https://github.com/leejet/stable-diffusion.cpp)  
 [BEN3 background removal by Prama LLC](https://github.com/PramaLLC/BEN3), run with [stable-diffusion.cpp by leejet](https://github.com/leejet/stable-diffusion.cpp)  
+[BiRefNet background removal by Peng Zheng et al.](https://github.com/ZhengPeng7/BiRefNet), run with [stable-diffusion.cpp by leejet](https://github.com/leejet/stable-diffusion.cpp)  
 
 # Download Release and Install
 1. Close PhotoCraft
@@ -32,7 +33,7 @@ Tested with PhotoCraft 0.24.1 on Windows.
 
 # Usage
 1. Open an image
-2. Go to the Filter menu, then AI Upscale (pick the algorithm and size you want) or AI Remove Background (BEN3)
+2. Go to the Filter menu, then AI Upscale (pick the algorithm and size you want) or AI Remove Background (BEN3, or BiRefNet with its model picked in the dialog)
 3. Change the options as desired and click Ok
 
 The result is added as a new layer (a transparent cut-out for background removal). Progress shows in the status bar.

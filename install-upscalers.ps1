@@ -11,9 +11,14 @@
      plugins\steppe\Steppe. An older Steppe there is replaced (models are kept).
   3. The Steppe weights and VAEs, from Hugging Face (the same files and URLs as the
      release's GetModelWeight.py), into plugins\steppe\Steppe\models.
-  4. BEN3 background removal (its own sd-cli build), release v0.1.0-ben3 of
+  4. Background removal: sd-cli for BEN3 and BiRefNet, release v0.2.0-ben3 of
      https://github.com/Nitch2024/stable-diffusion.cpp-ben3, into plugins\steppe\BEN3,
-     and its weights (ben3.pth, 443 MB, from https://huggingface.co/PramaLLC/BEN3).
+     and their weights from Hugging Face (BEN3 and the seven BiRefNet models, about 3.4 GB).
+
+.PARAMETER RemoveBgModels
+  Background-removal weights to download: all (default), or names among ben3, birefnet,
+  birefnet-lite, birefnet-matting, birefnet-dynamic, birefnet-hr, birefnet-hr-matting,
+  birefnet-lite-2k.
 
   Files already complete are skipped and interrupted downloads resume, so the script can
   be run again at any time. It asks for administrator rights itself (Program Files).
@@ -43,6 +48,7 @@
 param(
     [string[]]$SteppeModels = @("wan", "flux2", "h3"),
     [ValidateSet("AIProcess", "Steppe", "Weights", "BEN3")][string[]]$Skip = @(),
+    [string[]]$RemoveBgModels = @("all"),
     [switch]$Force,
     [string]$PhotoCraftDir = $PSScriptRoot
 )
@@ -52,9 +58,20 @@ $ProgressPreference = "SilentlyContinue"   # Invoke-WebRequest is very slow with
 
 $AIProcessZip = "https://github.com/Nitch2024/AIProcess/archive/refs/heads/main.zip"
 $SteppeVersion = "v0.2.0-steppe"
-$Ben3Version = "v0.1.0-ben3"
-$Ben3Zip = "https://github.com/Nitch2024/stable-diffusion.cpp-ben3/releases/download/$Ben3Version/stable-diffusion.cpp-ben3-757a0be-win-x64-vulkan.zip"
-$Ben3Weights = "https://huggingface.co/PramaLLC/BEN3/resolve/main/ben3.pth"
+$Ben3Version = "v0.2.0-ben3"
+$Ben3Zip = "https://github.com/Nitch2024/stable-diffusion.cpp-ben3/releases/download/$Ben3Version/stable-diffusion.cpp-ben3-9edc45c-win-x64-vulkan.zip"
+# Background-removal weights: name = Hugging Face repo, file there, local file (as the
+# release's GetModelWeight.py).
+$MattingWeights = [ordered]@{
+    "ben3"                = @("PramaLLC/BEN3", "ben3.pth", "ben3.pth")
+    "birefnet"            = @("ZhengPeng7/BiRefNet", "model.safetensors", "BiRefNet.safetensors")
+    "birefnet-lite"       = @("ZhengPeng7/BiRefNet_lite", "model.safetensors", "BiRefNet_lite.safetensors")
+    "birefnet-matting"    = @("ZhengPeng7/BiRefNet-matting", "model.safetensors", "BiRefNet-matting.safetensors")
+    "birefnet-dynamic"    = @("ZhengPeng7/BiRefNet_dynamic", "model.safetensors", "BiRefNet_dynamic.safetensors")
+    "birefnet-hr"         = @("ZhengPeng7/BiRefNet_HR", "model.safetensors", "BiRefNet_HR.safetensors")
+    "birefnet-hr-matting" = @("ZhengPeng7/BiRefNet_HR-matting", "model.safetensors", "BiRefNet_HR-matting.safetensors")
+    "birefnet-lite-2k"    = @("ZhengPeng7/BiRefNet_lite-2K", "model.safetensors", "BiRefNet_lite-2K.safetensors")
+}
 $SteppeZip = "https://github.com/Nitch2024/stable-diffusion.cpp-steppe/releases/download/$SteppeVersion/stable-diffusion.cpp-steppe-362ae4c-win-x64-vulkan.zip"
 $AIProcessTools = @(
     "realcugan-ncnn-vulkan-20220728-windows",
@@ -262,9 +279,14 @@ if ($Skip -notcontains "BEN3") {
             Remove-Item -Force $zip
         } catch { Write-Host "  failed: $_" -ForegroundColor Red; $failed += "BEN3" }
     }
-    Write-Host "`n[BEN3 weights] ben3.pth"
-    try { Save-Url $Ben3Weights (Join-Path $ben3Dir "models\matting\ben3.pth") }
-    catch { Write-Host "  failed: $_" -ForegroundColor Red; $failed += "BEN3 weights" }
+    $wanted = if ($RemoveBgModels -contains "all") { @($MattingWeights.Keys) } else { $RemoveBgModels }
+    foreach ($name in $wanted) {
+        if (-not $MattingWeights.Contains($name)) { throw "unknown background-removal model '$name' (use: all, $(@($MattingWeights.Keys) -join ', '))" }
+        $repo, $file, $local = $MattingWeights[$name]
+        Write-Host "`n[$name] $local"
+        try { Save-Url "https://huggingface.co/$repo/resolve/main/$file" (Join-Path $ben3Dir "models\matting\$local") }
+        catch { Write-Host "  failed: $_" -ForegroundColor Red; $failed += $name }
+    }
 }
 
 if ((Test-Path $downloads) -and -not (Get-ChildItem $downloads)) { Remove-Item $downloads }

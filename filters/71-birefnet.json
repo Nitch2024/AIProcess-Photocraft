@@ -1,0 +1,75 @@
+{
+  "label": "BiRefNet",
+  "description": "BiRefNet background removal by Peng Zheng et al.",
+  "scale": 1,
+  "command": "BEN3/sd-cli.exe",
+  "args": [
+    "-M",
+    "remove_bg",
+    "-m",
+    "{command_dir}/models/matting/{model.file}",
+    "-i",
+    "{input}",
+    "-o",
+    "{output}",
+    "--matting-size",
+    "{model.size}",
+    "--matting-height",
+    "{model.height}"
+  ],
+  "progress": "sd-cli",
+  "options": {
+    "model": {
+      "type": "choice",
+      "default": "General",
+      "choices": {
+        "General": {
+          "value": "BiRefNet",
+          "file": "BiRefNet.safetensors",
+          "size": "1024",
+          "height": "1024"
+        },
+        "Lite (fastest)": {
+          "value": "BiRefNet_lite",
+          "file": "BiRefNet_lite.safetensors",
+          "size": "1024",
+          "height": "1024"
+        },
+        "Matting (hair, fur)": {
+          "value": "BiRefNet-matting",
+          "file": "BiRefNet-matting.safetensors",
+          "size": "1024",
+          "height": "1024"
+        },
+        "Dynamic": {
+          "value": "BiRefNet_dynamic",
+          "file": "BiRefNet_dynamic.safetensors",
+          "size": "1024",
+          "height": "1024"
+        },
+        "High resolution": {
+          "value": "BiRefNet_HR",
+          "file": "BiRefNet_HR.safetensors",
+          "size": "2048",
+          "height": "2048"
+        },
+        "High resolution matting": {
+          "value": "BiRefNet_HR-matting",
+          "file": "BiRefNet_HR-matting.safetensors",
+          "size": "2048",
+          "height": "2048"
+        },
+        "Lite wide (2560x1440)": {
+          "value": "BiRefNet_lite-2K",
+          "file": "BiRefNet_lite-2K.safetensors",
+          "size": "2560",
+          "height": "1440"
+        }
+      }
+    }
+  },
+  "menu": "AI Remove Background",
+  "requires": [
+    "{command_dir}/models/matting/{model.file}"
+  ]
+}

@@ -1,9 +1,9 @@
 //! Option dialogs in PhotoCraft's own UI.
 //!
 //! PhotoCraft draws a parameter dialog (choices, checkboxes, numbers, sliders, Preview)
-//! for its .wasm plug-ins from the plug-in's manifest. So for every Filter > Steppe entry
-//! we install, in memory and once per session, a tiny plug-in (wasm-stub) whose manifest
-//! declares that entry's options:
+//! for its .wasm plug-ins from the plug-in's manifest. So when a menu entry is clicked
+//! we install, in memory, a tiny plug-in (wasm-stub) whose manifest declares that
+//! entry's options, and remove it again once its dialog is open:
 //!  * the Steppe menu entry opens that plug-in's dialog (ui.menu.invoke of
 //!    "plugin.filter.<id>");
 //!  * when the dialog's OK runs `plugin.run` for one of our ids, our hook takes the
@@ -20,7 +20,6 @@ const SLOT: usize = 16384;
 
 type HandlerFn = unsafe extern "win64" fn(*mut u8, *mut std::ffi::c_void, *const u8) -> *mut u8;
 static mut PLUGIN_RUN_ORIG: Option<HandlerFn> = None;
-static INSTALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The stub with `manifest` written into its manifest slot (padded with spaces).
 fn module_for(manifest: &str) -> Result<Vec<u8>, String> {
@@ -46,50 +45,24 @@ fn base64(data: &[u8]) -> String {
     s
 }
 
-/// Starts the background install of one plug-in per filter, once PhotoCraft's control
-/// server answers.
-pub fn install_all_later() {
-    if filters::all().is_empty() {
-        return;
+/// Registers the entry's stub plug-in just long enough to open its dialog: an installed
+/// plug-in also gets a Filter > Plug-ins menu item, which we don't want. The open dialog
+/// keeps its own copy of the options, and its OK is caught by `plugin_run_hook` by id.
+fn install_stub(pc: &mut crate::upscale::Control, f: &filters::Filter) -> Result<(), String> {
+    let data = base64(&module_for(&f.manifest())?);
+    pc.exec("plugin.install", json!({ "data": data, "replace": true })).map(|_| ())
+}
+
+/// Unregisters the stub. PhotoCraft refuses this while any modal dialog is open,
+/// including ours, so it waits for the dialog to close (OK or Cancel).
+fn remove_stub(pc: &mut crate::upscale::Control, id: &str) {
+    for _ in 0..36000 {
+        match pc.exec("plugin.remove", json!({ "id": id })) {
+            Err(e) if e.contains("modal dialog") => std::thread::sleep(std::time::Duration::from_millis(250)),
+            Err(e) => return log(&format!("dialogs: could not unregister {id} ({e})")),
+            Ok(_) => return,
+        }
     }
-    std::thread::spawn(|| {
-        let mut pc = None;
-        for _ in 0..120 {
-            if let Ok(c) = crate::upscale::Control::connect() {
-                pc = Some(c);
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(500));
-        }
-        let Some(mut pc) = pc else {
-            log("dialogs: control server never answered; option dialogs unavailable");
-            return;
-        };
-        let mut ok = 0;
-        for f in filters::all() {
-            let r = module_for(&f.manifest()).and_then(|m| {
-                let data = base64(&m);
-                // PhotoCraft refuses commands while one of its modal dialogs (e.g. a
-                // startup prompt) is open: wait for it to close (up to 10 minutes).
-                let mut tries = 0;
-                loop {
-                    match pc.exec("plugin.install", json!({ "data": data, "replace": true })) {
-                        Err(e) if e.contains("modal dialog") && tries < 600 => {
-                            tries += 1;
-                            std::thread::sleep(std::time::Duration::from_secs(1));
-                        }
-                        r => break r,
-                    }
-                }
-            });
-            match r {
-                Ok(_) => ok += 1,
-                Err(e) => log(&format!("dialogs: could not register {} ({e})", f.id)),
-            }
-        }
-        log(&format!("dialogs: {ok} of {} option dialogs registered", filters::all().len()));
-        INSTALLED.store(true, std::sync::atomic::Ordering::SeqCst);
-    });
 }
 
 /// Menu click on a Steppe entry: open its option dialog (from a thread: the control
@@ -103,9 +76,16 @@ pub fn open_dialog(index: usize) {
         return;
     }
     std::thread::spawn(move || {
-        let mut pc = match crate::upscale::Control::connect()
-            .and_then(|mut pc| pc.call("ui.menu.invoke", json!({ "id": format!("plugin.filter.{id}") })).map(|_| pc))
-        {
+        let opened = crate::upscale::Control::connect().and_then(|mut pc| {
+            let f = filters::all().iter().find(|f| f.id == id).ok_or_else(|| "unknown entry".to_string())?;
+            install_stub(&mut pc, f)?;
+            let r = pc.call("ui.menu.invoke", json!({ "id": format!("plugin.filter.{id}") }));
+            if r.is_err() {
+                remove_stub(&mut pc, &id);
+            }
+            r.map(|_| pc)
+        });
+        let mut pc = match opened {
             Ok(pc) => pc,
             Err(e) => {
                 log(&format!("dialogs: could not open the dialog for {id} ({e}); running with defaults"));
@@ -118,7 +98,10 @@ pub fn open_dialog(index: usize) {
         // The dialog is open: from here on, problems only cost a nicety, never the run.
         let dialogs = match pc.call("ui.inspect", json!({})) {
             Ok(d) => d,
-            Err(e) => return log(&format!("dialogs: could not inspect the dialog for {id} ({e})")),
+            Err(e) => {
+                remove_stub(&mut pc, &id);
+                return log(&format!("dialogs: could not inspect the dialog for {id} ({e})"));
+            }
         };
         for d in dialogs["dialogs"].as_array().into_iter().flatten() {
             if d["fields"]["id"].as_str() != Some(id.as_str()) {
@@ -149,6 +132,7 @@ pub fn open_dialog(index: usize) {
                 }
             }
         }
+        remove_stub(&mut pc, &id);
     });
 }
 
@@ -196,11 +180,6 @@ unsafe extern "win64" fn plugin_run_hook(out: *mut u8, ctx: *mut std::ffi::c_voi
         Some(orig) => orig(out, ctx, params),
         None => out,
     }
-}
-
-#[allow(dead_code)]
-pub fn installed() -> bool {
-    INSTALLED.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// Options chosen per entry, kept across sessions: %LOCALAPPDATA%\PhotoCraftSteppe\options.json
