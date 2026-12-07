@@ -119,6 +119,15 @@ entry("60-waifu2x", "waifu2x", "waifu2x (anime and illustrations)", WAIFU,
       {"scale": scales(2), "model": {"type": "choice", "default": "Cunet", "choices": waifu_models},
        "denoise": denoise(waifu_noise, "Denoise 0"), "tileSize": NCNN_TILE})
 
+# ViTMatte refiner (v0.3.0-ben3): refines the BEN3/BiRefNet mask's edges; the trimap's
+# unknown band is trimapRadius pixels on each side of the coarse edge (sd-cli accepts 0-256).
+REFINER = {
+    "mattingRefiner": {"type": "bool", "default": True, "showInLayerName": False,
+                       "args": ["--matting-refiner", "{command_dir}/models/matting/ViTMatte-small-composition-1k.safetensors",
+                                "--trimap-radius", "{trimapRadius}"]},
+    "trimapRadius": {"type": "int", "default": 8, "min": 0, "max": 256, "showInLayerName": False},
+}
+
 # BEN3 (stable-diffusion.cpp-ben3): background removal, same size, RGBA cut-out.
 # Its own sd-cli build lives in BEN3\; the inference size is a multiple of 16.
 BEN3 = "BEN3/sd-cli.exe"
@@ -126,7 +135,7 @@ entry("70-ben3", "BEN3", "BEN3 background removal by Prama LLC", BEN3,
       ["-M", "remove_bg", "-m", "{command_dir}/models/matting/ben3.pth", "-i", "{input}", "-o", "{output}",
        "--matting-size", "{mattingSize}"],
       {"mattingSize": {"type": "choice", "default": "1024", "showInLayerName": False,
-                       "choices": {str(n): str(n) for n in (512, 768, 1024, 1536, 2048)}}},
+                       "choices": {str(n): str(n) for n in (512, 768, 1024, 1536, 2048)}}, **REFINER},
       progress="sd-cli", menu="AI Remove Background",
       requires=["{command_dir}/models/matting/ben3.pth"])
 
@@ -147,7 +156,7 @@ birefnet_models = {
 entry("71-birefnet", "BiRefNet", "BiRefNet background removal by Peng Zheng et al.", BEN3,
       ["-M", "remove_bg", "-m", "{command_dir}/models/matting/{model.file}", "-i", "{input}", "-o", "{output}",
        "--matting-size", "{model.size}", "--matting-height", "{model.height}"],
-      {"model": {"type": "choice", "default": "General", "choices": birefnet_models}},
+      {"model": {"type": "choice", "default": "General", "choices": birefnet_models}, **REFINER},
       progress="sd-cli", menu="AI Remove Background",
       requires=["{command_dir}/models/matting/{model.file}"])
 

@@ -27,6 +27,24 @@
         "1536": "1536",
         "2048": "2048"
       }
+    },
+    "mattingRefiner": {
+      "type": "bool",
+      "default": true,
+      "showInLayerName": false,
+      "args": [
+        "--matting-refiner",
+        "{command_dir}/models/matting/ViTMatte-small-composition-1k.safetensors",
+        "--trimap-radius",
+        "{trimapRadius}"
+      ]
+    },
+    "trimapRadius": {
+      "type": "int",
+      "default": 8,
+      "min": 0,
+      "max": 256,
+      "showInLayerName": false
     }
   },
   "menu": "AI Remove Background",

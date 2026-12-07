@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Downloads the upscalers and model weights used by the Filter > AI Upscale menu into
   plugins\steppe next to photocraft.exe.
@@ -11,14 +11,14 @@
      plugins\steppe\Steppe. An older Steppe there is replaced (models are kept).
   3. The Steppe weights and VAEs, from Hugging Face (the same files and URLs as the
      release's GetModelWeight.py), into plugins\steppe\Steppe\models.
-  4. Background removal: sd-cli for BEN3 and BiRefNet, release v0.2.0-ben3 of
+  4. Background removal: sd-cli for BEN3 and BiRefNet, release v0.3.0-ben3 of
      https://github.com/Nitch2024/stable-diffusion.cpp-ben3, into plugins\steppe\BEN3,
-     and their weights from Hugging Face (BEN3 and the seven BiRefNet models, about 3.4 GB).
+     and their weights from Hugging Face (BEN3, the seven BiRefNet models and the ViTMatte refiner, about 3.5 GB).
 
 .PARAMETER RemoveBgModels
   Background-removal weights to download: all (default), or names among ben3, birefnet,
   birefnet-lite, birefnet-matting, birefnet-dynamic, birefnet-hr, birefnet-hr-matting,
-  birefnet-lite-2k.
+  birefnet-lite-2k, vitmatte.
 
   Files already complete are skipped and interrupted downloads resume, so the script can
   be run again at any time. It asks for administrator rights itself (Program Files).
@@ -58,8 +58,8 @@ $ProgressPreference = "SilentlyContinue"   # Invoke-WebRequest is very slow with
 
 $AIProcessZip = "https://github.com/Nitch2024/AIProcess/archive/refs/heads/main.zip"
 $SteppeVersion = "v0.2.0-steppe"
-$Ben3Version = "v0.2.0-ben3"
-$Ben3Zip = "https://github.com/Nitch2024/stable-diffusion.cpp-ben3/releases/download/$Ben3Version/stable-diffusion.cpp-ben3-9edc45c-win-x64-vulkan.zip"
+$Ben3Version = "v0.3.0-ben3"
+$Ben3Zip = "https://github.com/Nitch2024/stable-diffusion.cpp-ben3/releases/download/$Ben3Version/stable-diffusion.cpp-ben3-2b98361-win-x64-vulkan.zip"
 # Background-removal weights: name = Hugging Face repo, file there, local file (as the
 # release's GetModelWeight.py).
 $MattingWeights = [ordered]@{
@@ -70,7 +70,8 @@ $MattingWeights = [ordered]@{
     "birefnet-dynamic"    = @("ZhengPeng7/BiRefNet_dynamic", "model.safetensors", "BiRefNet_dynamic.safetensors")
     "birefnet-hr"         = @("ZhengPeng7/BiRefNet_HR", "model.safetensors", "BiRefNet_HR.safetensors")
     "birefnet-hr-matting" = @("ZhengPeng7/BiRefNet_HR-matting", "model.safetensors", "BiRefNet_HR-matting.safetensors")
-    "birefnet-lite-2k"    = @("ZhengPeng7/BiRefNet_lite-2K", "model.safetensors", "BiRefNet_lite-2K.safetensors")
+    "birefnet-lite-2k, vitmatte"    = @("ZhengPeng7/BiRefNet_lite-2K", "model.safetensors", "BiRefNet_lite-2K.safetensors")
+    "vitmatte"            = @("hustvl/vitmatte-small-composition-1k", "model.safetensors", "ViTMatte-small-composition-1k.safetensors")
 }
 $SteppeZip = "https://github.com/Nitch2024/stable-diffusion.cpp-steppe/releases/download/$SteppeVersion/stable-diffusion.cpp-steppe-362ae4c-win-x64-vulkan.zip"
 $AIProcessTools = @(
