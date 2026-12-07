@@ -4,7 +4,7 @@
 //!  1. connect to this window's own control server (localhost JSON lines, HMAC handshake);
 //!  2. export the flattened document to PNG (`app.save` into the automation folder);
 //!  3. run the filter's command, turning sd-cli progress bars into status bar progress;
-//!  4. resize the document by the filter's scale and add the result as a new top layer
+//!  4. resize the document to the result's size and add the result as a new top layer
 //!     (opened as a temporary tab and copied in with Apply Image, because automation
 //!     can't place files by path; the tab is closed afterwards).
 //! Every temporary file is deleted at the end, whatever the outcome.
@@ -36,6 +36,16 @@ pub fn start(index: usize, chosen: Value) {
         let list = missing.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("
 ");
         crate::log(&format!("{}: missing for {}: {list}", filter.id, filter.describe(&values)));
+        // An unfilled {placeholder} means the model has no file at all for this choice
+        // (e.g. a scale it wasn't trained for), not a file to download.
+        if list.contains('{') {
+            return crate::show_message(
+                &format!("{} has no model for {}.
+
+Pick another scale or model.", filter.label, filter.describe(&values)),
+                0x30,
+            );
+        }
         return crate::show_message(
             &format!("{} can't run with {}: this combination isn't available.
 
@@ -193,8 +203,6 @@ fn run(filter: &Filter, values: &serde_json::Map<String, Value>) -> Res<()> {
     let doc = pc.exec("document.inspect", json!({})).map_err(|e| format!("no document is open ({e})"))?;
     let name = doc["name"].as_str().unwrap_or("image");
     let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or("image".into());
-    let (w, h) = (doc["width"].as_f64().unwrap_or(0.0), doc["height"].as_f64().unwrap_or(0.0));
-    let target = ((w * filter.scale.0).round().max(1.0) as u64, (h * filter.scale.1).round().max(1.0) as u64);
 
     let dir = work_dir();
     std::fs::create_dir_all(&dir).map_err(|e| format!("can't create {} ({e})", dir.display()))?;
@@ -223,10 +231,12 @@ fn run(filter: &Filter, values: &serde_json::Map<String, Value>) -> Res<()> {
         .filter_map(|o| values.get(&o.name).and_then(|v| v.as_str()).map(String::from))
         .collect();
     let layer = if picks.is_empty() { filter.label.clone() } else { format!("{} ({})", filter.label, picks.join(", ")) };
-    apply_in_place(&mut pc, &doc, &dst, target, &layer)
+    apply_in_place(&mut pc, &doc, &dst, &layer)
 }
 
-fn apply_in_place(pc: &mut Control, doc: &Value, result: &Path, target: (u64, u64), layer_name: &str) -> Res<()> {
+/// Adds `result` to the document as a new layer, first resizing the document (all its
+/// layers) to the result's size.
+fn apply_in_place(pc: &mut Control, doc: &Value, result: &Path, layer_name: &str) -> Res<()> {
     let before = pc.documents()?;
     let key = |d: &Value| (d["path"].clone(), d["name"].clone());
     let matches: Vec<usize> = before.iter().enumerate().filter(|(_, d)| key(d) == key(doc)).map(|(i, _)| i).collect();
@@ -242,11 +252,10 @@ fn apply_in_place(pc: &mut Control, doc: &Value, result: &Path, target: (u64, u6
         return Err(format!("the opened result is not at tab {tmp_idx}"));
     }
     let steps = (|| -> Res<()> {
-        // The filter's output should already be target-sized; fit it if not.
-        if (tmp["width"].as_u64(), tmp["height"].as_u64()) != (Some(target.0), Some(target.1)) {
-            pc.exec("document.activate", json!({ "document": tmp_idx }))?;
-            pc.exec("image.imageSize", json!({ "width": target.0, "height": target.1 }))?;
-        }
+        let target = match (tmp["width"].as_u64(), tmp["height"].as_u64()) {
+            (Some(w), Some(h)) if w > 0 && h > 0 => (w, h),
+            _ => return Err("the result has no size".into()),
+        };
         let src = &before[src_idx];
         if (src["width"].as_u64(), src["height"].as_u64()) != (Some(target.0), Some(target.1)) {
             pc.exec("document.activate", json!({ "document": src_idx }))?;

@@ -48,8 +48,8 @@ fn base64(data: &[u8]) -> String {
 /// Registers the entry's stub plug-in just long enough to open its dialog: an installed
 /// plug-in also gets a Filter > Plug-ins menu item, which we don't want. The open dialog
 /// keeps its own copy of the options, and its OK is caught by `plugin_run_hook` by id.
-fn install_stub(pc: &mut crate::upscale::Control, f: &filters::Filter) -> Result<(), String> {
-    let data = base64(&module_for(&f.manifest())?);
+fn install_stub(pc: &mut crate::upscale::Control, f: &filters::Filter, lists: &filters::Lists) -> Result<(), String> {
+    let data = base64(&module_for(&f.manifest(lists))?);
     pc.exec("plugin.install", json!({ "data": data, "replace": true })).map(|_| ())
 }
 
@@ -65,8 +65,17 @@ fn remove_stub(pc: &mut crate::upscale::Control, id: &str) {
     }
 }
 
-/// Menu click on a Steppe entry: open its option dialog (from a thread: the control
-/// server is answered by the UI thread we are on).
+/// Our open dialog for entry `id`, if any.
+fn find_dialog(pc: &mut crate::upscale::Control, id: &str) -> Option<serde_json::Value> {
+    let all = pc.call("ui.inspect", json!({})).ok()?;
+    all["dialogs"].as_array()?.iter().find(|d| d["fields"]["id"].as_str() == Some(id)).cloned()
+}
+
+/// Menu click on an entry: open its option dialog (from a thread: the control server is
+/// answered by the UI thread we are on). PhotoCraft can't change a dialog's choices
+/// while it is open, so when a choice changes what the others can offer (e.g. a scale
+/// some models don't have), the dialog is reopened with the new lists, keeping the
+/// values set so far.
 pub fn open_dialog(index: usize) {
     note_ui_thread(); // menu commands run on the UI thread
     let Some(f) = filters::all().get(index) else { return };
@@ -76,37 +85,29 @@ pub fn open_dialog(index: usize) {
         return;
     }
     std::thread::spawn(move || {
-        let opened = crate::upscale::Control::connect().and_then(|mut pc| {
-            let f = filters::all().iter().find(|f| f.id == id).ok_or_else(|| "unknown entry".to_string())?;
-            install_stub(&mut pc, f)?;
-            let r = pc.call("ui.menu.invoke", json!({ "id": format!("plugin.filter.{id}") }));
-            if r.is_err() {
-                remove_stub(&mut pc, &id);
-            }
-            r.map(|_| pc)
-        });
-        let mut pc = match opened {
+        let f = &filters::all()[index];
+        let defaults = |e: String| {
+            log(&format!("dialogs: could not open the dialog for {id} ({e}); running with defaults"));
+            crate::upscale::start(index, json!({}));
+        };
+        let mut pc = match crate::upscale::Control::connect() {
             Ok(pc) => pc,
-            Err(e) => {
-                log(&format!("dialogs: could not open the dialog for {id} ({e}); running with defaults"));
-                if let Some(i) = filters::all().iter().position(|f| f.id == id) {
-                    crate::upscale::start(i, json!({}));
-                }
-                return;
-            }
+            Err(e) => return defaults(e),
         };
-        // The dialog is open: from here on, problems only cost a nicety, never the run.
-        let dialogs = match pc.call("ui.inspect", json!({})) {
-            Ok(d) => d,
-            Err(e) => {
+        // Last options chosen for this entry (ones it no longer has are ignored).
+        let mut state = saved_options(&id);
+        let mut first = true;
+        loop {
+            let (lists, st) = f.allowed(&state);
+            let opened = install_stub(&mut pc, f, &lists)
+                .and_then(|_| pc.call("ui.menu.invoke", json!({ "id": format!("plugin.filter.{id}") })).map(|_| ()));
+            if let Err(e) = opened {
                 remove_stub(&mut pc, &id);
-                return log(&format!("dialogs: could not inspect the dialog for {id} ({e})"));
+                return if first { defaults(e) } else { log(&format!("dialogs: could not reopen the dialog for {id} ({e})")) };
             }
-        };
-        for d in dialogs["dialogs"].as_array().into_iter().flatten() {
-            if d["fields"]["id"].as_str() != Some(id.as_str()) {
-                continue;
-            }
+            first = false;
+            // The dialog is open: from here on, problems only cost a nicety, never the run.
+            let Some(d) = find_dialog(&mut pc, &id) else { break };
             let mut set = |field: &str, value: serde_json::Value| {
                 if let Err(e) = pc.call("ui.dialog.set", json!({ "dialog": d["id"], "field": field, "value": value })) {
                     log(&format!("dialogs: could not set {id}.{field} ({e})"));
@@ -120,16 +121,35 @@ pub fn open_dialog(index: usize) {
                 }
             }
             // 0.23 lists a choice's default first; put the entry's own order back.
-            if let Some(spec) = d["fields"]["__spec"].as_str() {
-                if let Some(fixed) = filters::all().iter().find(|f| f.id == id).and_then(|f| f.dialog_spec(spec)) {
-                    set("__spec", json!(fixed));
+            if let Some(fixed) = d["fields"]["__spec"].as_str().and_then(|spec| f.dialog_spec(spec, &lists)) {
+                set("__spec", json!(fixed));
+            }
+            for (field, value) in &st {
+                if d["fields"].get(field).map_or(false, |v| v != value) {
+                    set(field, value.clone());
                 }
             }
-            // Last options chosen for this entry (skipping ones it no longer has).
-            for (field, value) in saved_options(&id) {
-                if field != "id" && d["fields"].get(&field).is_some() {
-                    set(&field, value);
+            // Watch the dialog until it closes (OK or Cancel), reopening it when a
+            // change of choice changes the lists.
+            let mut reopen = None;
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                let Some(d) = find_dialog(&mut pc, &id) else { break };
+                let mut now = st.clone();
+                for o in &f.options {
+                    if let Some(v) = d["fields"].get(&o.name).filter(|v| !v.is_null()) {
+                        now.insert(o.name.clone(), v.clone());
+                    }
                 }
+                if f.allowed(&now).0 != lists {
+                    let _ = pc.call("ui.dialog.cancel", json!({ "dialog": d["id"] }));
+                    reopen = Some(now);
+                    break;
+                }
+            }
+            match reopen {
+                Some(now) => state = now,
+                None => break,
             }
         }
         remove_stub(&mut pc, &id);

@@ -1,7 +1,6 @@
 {
   "label": "BEN3",
   "description": "BEN3 background removal by Prama LLC",
-  "scale": 1,
   "command": "BEN3/sd-cli.exe",
   "args": [
     "-M",

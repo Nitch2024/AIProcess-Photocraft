@@ -33,7 +33,7 @@ Tested with PhotoCraft 0.24.2 on Windows.
 
 # Usage
 1. Open an image
-2. Go to the Filter menu, then AI Upscale (pick the algorithm and size you want) or AI Remove Background (BEN3, or BiRefNet with its model picked in the dialog)
+2. Go to the Filter menu, then AI Upscale (pick the algorithm, then the scale and model in its dialog) or AI Remove Background (BEN3, or BiRefNet with its model picked in the dialog)
 3. Change the options as desired and click Ok
 
 The result is added as a new layer (a transparent cut-out for background removal). Progress shows in the status bar.

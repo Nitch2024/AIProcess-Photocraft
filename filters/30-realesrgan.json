@@ -1,0 +1,77 @@
+{
+  "label": "Real-ESRGAN",
+  "description": "Real-ESRGAN",
+  "command": "realesrgan-ncnn-vulkan-v0.2.0-windows/realesrgan-ncnn-vulkan.exe",
+  "args": [
+    "-i",
+    "{input}",
+    "-o",
+    "{output}",
+    "-n",
+    "{model}",
+    "-s",
+    "{scale}",
+    "-t",
+    "{tileSize}"
+  ],
+  "progress": "percent",
+  "options": {
+    "scale": {
+      "type": "choice",
+      "default": "x4",
+      "choices": {
+        "x2": "2",
+        "x3": "3",
+        "x4": "4"
+      }
+    },
+    "model": {
+      "type": "choice",
+      "default": "General (x4plus)",
+      "choices": {
+        "General (x4plus)": {
+          "value": "realesrgan-x4plus",
+          "x4": "realesrgan-x4plus"
+        },
+        "Anime (x4plus anime)": {
+          "value": "realesrgan-x4plus-anime",
+          "x4": "realesrgan-x4plus-anime"
+        },
+        "General v3": {
+          "value": "RealESRGAN_General_x4_v3",
+          "x4": "RealESRGAN_General_x4_v3"
+        },
+        "Anime sharp": {
+          "value": "AnimeSharp-4x",
+          "x4": "AnimeSharp-4x"
+        },
+        "Ultra sharp": {
+          "value": "UltraSharp-4x",
+          "x4": "UltraSharp-4x"
+        },
+        "Anime video v3": {
+          "value": "realesr-animevideov3",
+          "x2": "realesr-animevideov3-x2",
+          "x3": "realesr-animevideov3-x3",
+          "x4": "realesr-animevideov3-x4"
+        }
+      }
+    },
+    "tileSize": {
+      "type": "choice",
+      "default": "Auto",
+      "showInLayerName": false,
+      "choices": {
+        "Auto": "0",
+        "32": "32",
+        "64": "64",
+        "128": "128",
+        "256": "256",
+        "512": "512"
+      }
+    }
+  },
+  "requires": [
+    "{command_dir}/models/{model.x{scale}}.bin"
+  ]
+}

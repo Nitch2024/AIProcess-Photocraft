@@ -1,7 +1,6 @@
 {
   "label": "BiRefNet",
   "description": "BiRefNet background removal by Peng Zheng et al.",
-  "scale": 1,
   "command": "BEN3/sd-cli.exe",
   "args": [
     "-M",

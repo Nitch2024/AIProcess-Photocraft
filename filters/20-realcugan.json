@@ -1,7 +1,6 @@
 {
-  "label": "Real-CUGAN x4",
+  "label": "Real-CUGAN",
   "description": "Real-CUGAN (anime and illustrations)",
-  "scale": 4,
   "command": "realcugan-ncnn-vulkan-20220728-windows/realcugan-ncnn-vulkan.exe",
   "args": [
     "-i",
@@ -9,7 +8,7 @@
     "-o",
     "{output}",
     "-s",
-    "4",
+    "{scale}",
     "-m",
     "{model}",
     "-n",
@@ -19,11 +18,22 @@
   ],
   "progress": "percent",
   "options": {
+    "scale": {
+      "type": "choice",
+      "default": "x2",
+      "choices": {
+        "x2": "2",
+        "x3": "3",
+        "x4": "4"
+      }
+    },
     "model": {
       "type": "choice",
       "default": "Standard",
       "choices": {
-        "Standard": "models-se"
+        "Standard": "models-se",
+        "Pro": "models-pro",
+        "Basic": "models-nose"
       }
     },
     "denoise": {
@@ -33,6 +43,14 @@
         "Conservative": {
           "value": "-1",
           "file": "conservative"
+        },
+        "Denoise 1x": {
+          "value": "1",
+          "file": "denoise1x"
+        },
+        "Denoise 2x": {
+          "value": "2",
+          "file": "denoise2x"
         },
         "Denoise 3x": {
           "value": "3",
@@ -59,6 +77,6 @@
     }
   },
   "requires": [
-    "{command_dir}/{model}/up4x-{denoise.file}.bin"
+    "{command_dir}/{model}/up{scale}x-{denoise.file}.bin"
   ]
 }

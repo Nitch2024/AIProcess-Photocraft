@@ -1,29 +1,34 @@
 {
-  "label": "Real-ESRGAN x2",
-  "description": "Real-ESRGAN",
-  "scale": 2,
-  "command": "realesrgan-ncnn-vulkan-v0.2.0-windows/realesrgan-ncnn-vulkan.exe",
+  "label": "RealSR",
+  "description": "RealSR (photos)",
+  "command": "realsr-ncnn-vulkan-20220728-windows/realsr-ncnn-vulkan.exe",
   "args": [
     "-i",
     "{input}",
     "-o",
     "{output}",
+    "-s",
+    "4",
+    "-m",
     "{model}",
     "-t",
     "{tileSize}"
   ],
   "progress": "percent",
   "options": {
+    "scale": {
+      "type": "choice",
+      "default": "x4",
+      "choices": {
+        "x4": "4"
+      }
+    },
     "model": {
       "type": "choice",
-      "default": "Anime video v3",
+      "default": "Photos with jpeg artifacts",
       "choices": {
-        "Anime video v3": [
-          "-n",
-          "realesr-animevideov3",
-          "-s",
-          "2"
-        ]
+        "Photos with jpeg artifacts": "models-DF2K_JPEG",
+        "Clean photos": "models-DF2K"
       }
     },
     "tileSize": {

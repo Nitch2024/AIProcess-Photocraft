@@ -206,6 +206,14 @@ function Expand-Into([string]$zip, [string]$dest, [string[]]$pick) {
 
 # ---------------------------------------------------------------- install
 
+# Menu entries from before the scale moved into the dialogs (one file per size).
+$oldEntries = "10-steppe-x2", "20-realcugan-x2", "20-realcugan-x3", "20-realcugan-x4", "30-realesrgan-x2",
+    "30-realesrgan-x3", "30-realesrgan-x4", "40-realsr-x4", "50-srmd-x2", "50-srmd-x3", "50-srmd-x4", "60-waifu2x-x2"
+foreach ($old in $oldEntries) {
+    $f = Join-Path $plugin "$old.json"
+    if (Test-Path $f) { Remove-Item -Force $f; Write-Host "Removed old menu entry $old.json" }
+}
+
 $downloads = Join-Path $plugin ".downloads"   # archives, removed once installed
 $failed = @()
 Write-Host "Installing into $plugin`n"

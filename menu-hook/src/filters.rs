@@ -1,31 +1,33 @@
-//! Upscale filters defined as data: one JSON file per Filter > Steppe menu entry (one
-//! upscaler at one size), in `plugins\steppe\*.json` next to photocraft.exe, listed in
+//! Filters defined as data: one JSON file per menu entry (one tool, its options, the
+//! scale among them), in `plugins\steppe\*.json` next to photocraft.exe, listed in
 //! file-name order. Its options are shown in PhotoCraft's own dialog (see plugins.rs).
 //!
 //! ```json
 //! {
-//!   "label": "Real-CUGAN x2",
+//!   "label": "Real-CUGAN",
 //!   "description": "Anime-style upscaler",          // optional
 //!   "menu": "AI Upscale",                           // optional: the Filter submenu (default AI Upscale)
 //!   "submenu": "More",                              // optional: Filter > AI Upscale > More > label
-//!   "scale": 2,                                     // or [width, height] multipliers
 //!   "command": "realcugan/realcugan-ncnn-vulkan.exe", // absolute, or relative to plugins\steppe
-//!   "args": ["-i", "{input}", "-o", "{output}", "-s", "2", "-m", "{model}", "-n", "{denoise}"],
+//!   "args": ["-i", "{input}", "-o", "{output}", "-s", "{scale}", "-m", "{model}", "-n", "{denoise}"],
 //!   "progress": "percent",                          // "sd-cli", "percent" (NN.NN% lines) or "none"
 //!   "options": {                                    // dialog controls, in this order
+//!     "scale":   {"type": "choice", "default": "x2", "choices": {"x2": "2", "x3": "3"}},
 //!     "model":   {"type": "choice", "default": "Standard", "choices": {"Standard": "models-se", "Pro": "models-pro"}},
 //!     "denoise": {"type": "choice", "default": "None",
 //!                 "choices": {"None": {"value": "0", "file": "no-denoise"}}},
 //!     "testTimeAugmentation": {"type": "bool", "default": false, "args": ["-x"]},
 //!     "tileSize": {"type": "int", "min": 0, "max": 2048, "default": 0, "showInLayerName": false}
 //!   },
-//!   "requires": ["{command_dir}/{model}/up2x-{denoise.file}.bin"]   // optional
+//!   "requires": ["{command_dir}/{model}/up{scale}x-{denoise.file}.bin"]   // optional
 //! }
 //! ```
+//! The document is resized to the size of the PNG the command writes.
 //! Placeholders in args and requires: {input} (PNG of the flattened document), {output}
 //! (PNG the command must write), {command_dir}, {filter_dir}, and per option {Name}
 //! (a choice's value, a number, or true/false) and {Name.field} (a field of an object
-//! choice value). An argument that is exactly "{Name}" for a choice whose value is a
+//! choice value). Placeholders nest: {model.x{scale}} is {model.x2} at scale 2 (and is
+//! left as it is, so a "requires" path is missing, if the model has no x2 field). An argument that is exactly "{Name}" for a choice whose value is a
 //! list expands to those arguments. A bool option appends its "args" when ticked.
 
 use serde_json::{json, Map, Value};
@@ -71,8 +73,6 @@ pub struct Filter {
     /// Menu text: the label with "…" (it opens a dialog).
     pub menu_label: String,
     pub description: String,
-    /// Width and height multipliers.
-    pub scale: (f64, f64),
     pub command: PathBuf,
     pub args: Vec<String>,
     pub progress: Progress,
@@ -84,6 +84,9 @@ pub struct Filter {
     pub requires: Vec<String>,
     pub file: PathBuf,
 }
+
+/// The labels a dialog offers for each choice option, in the entry's order.
+pub type Lists = Vec<(String, Vec<String>)>;
 
 static FILTERS: OnceLock<Vec<Filter>> = OnceLock::new();
 
@@ -197,18 +200,6 @@ fn parse(file: &Path) -> Result<Filter, String> {
     if label.len() > 64 || label.contains('"') {
         return Err("\"label\" must be 1-64 characters without \"".into());
     }
-    let scale = match &v["scale"] {
-        Value::Number(n) => {
-            let s = n.as_f64().unwrap_or(0.0);
-            (s, s)
-        }
-        Value::Array(a) if a.len() == 2 => (a[0].as_f64().unwrap_or(0.0), a[1].as_f64().unwrap_or(0.0)),
-        Value::Null => (1.0, 1.0),
-        _ => return Err("\"scale\" must be a number or [width, height]".into()),
-    };
-    if !(scale.0 > 0.0 && scale.1 > 0.0 && scale.0 <= 16.0 && scale.1 <= 16.0) {
-        return Err("\"scale\" multipliers must be between 0 and 16".into());
-    }
     let mut command = PathBuf::from(v["command"].as_str().ok_or("missing \"command\"")?);
     if command.is_relative() {
         command = dir.join(command);
@@ -245,7 +236,6 @@ fn parse(file: &Path) -> Result<Filter, String> {
         menu_label: format!("{label}\u{2026}"),
         label,
         description: v["description"].as_str().unwrap_or("").chars().take(200).collect(),
-        scale,
         command,
         args,
         progress,
@@ -258,12 +248,17 @@ fn parse(file: &Path) -> Result<Filter, String> {
 }
 
 impl Filter {
-    /// The PhotoCraft plug-in manifest describing this filter's dialog.
-    pub fn manifest(&self) -> String {
+    /// The PhotoCraft plug-in manifest describing this filter's dialog, its choices
+    /// limited to `lists` (each list's first label is its default, so PhotoCraft keeps
+    /// the list's order).
+    pub fn manifest(&self, lists: &Lists) -> String {
         let mut params = Map::new();
         for o in &self.options {
             let spec = match &o.kind {
-                OptKind::Choice(c) => json!({"type": "choice", "options": c.iter().map(|(l, _)| l.clone()).collect::<Vec<_>>(), "default": o.default}),
+                OptKind::Choice(c) => {
+                    let labels = lists.iter().find(|(n, _)| *n == o.name).map(|(_, l)| l.clone()).unwrap_or_else(|| c.iter().map(|(l, _)| l.clone()).collect());
+                    json!({"type": "choice", "options": labels, "default": labels[0]})
+                }
                 OptKind::Bool { .. } => json!({"type": "bool", "default": o.default}),
                 OptKind::Int { min, max } => json!({"type": "int", "min": min, "max": max, "default": o.default}),
                 OptKind::Number { min, max } => json!({"type": "number", "min": min, "max": max, "default": o.default}),
@@ -280,17 +275,70 @@ impl Filter {
 
     /// PhotoCraft's dialog spec (a JSON object string: choice name -> "a|b|c") with every
     /// choice listed in this entry's order. None if the spec isn't in that form.
-    pub fn dialog_spec(&self, spec: &str) -> Option<String> {
+    pub fn dialog_spec(&self, spec: &str, lists: &Lists) -> Option<String> {
         let mut v: Map<String, Value> = serde_json::from_str(spec).ok()?;
-        for o in &self.options {
-            if let OptKind::Choice(c) = &o.kind {
-                if v.get(&o.name).map_or(false, Value::is_string) {
-                    let list: Vec<&str> = c.iter().map(|(l, _)| l.as_str()).collect();
-                    v.insert(o.name.clone(), Value::String(list.join("|")));
-                }
+        for (name, list) in lists {
+            if v.get(name).map_or(false, Value::is_string) {
+                v.insert(name.clone(), Value::String(list.join("|")));
             }
         }
         Some(Value::Object(v).to_string())
+    }
+
+    /// The choices to offer given the ones made (`state`): each choice option, in order,
+    /// keeps the labels that some combination of the options after it can run with
+    /// (the earlier ones as chosen), judged by "requires". So a model without a file
+    /// at the chosen scale isn't offered. Returns the lists and `state` completed with
+    /// defaults, each choice moved to its list's first label if its list lacks it. An
+    /// option none of whose labels can run (nothing downloaded) keeps all of them.
+    pub fn allowed(&self, state: &Map<String, Value>) -> (Lists, Map<String, Value>) {
+        let mut st = Map::new();
+        for o in &self.options {
+            st.insert(o.name.clone(), state.get(&o.name).filter(|v| !v.is_null()).cloned().unwrap_or(o.default.clone()));
+        }
+        let choices: Vec<(String, Vec<String>)> = self
+            .options
+            .iter()
+            .filter_map(|o| match &o.kind {
+                OptKind::Choice(c) => Some((o.name.clone(), c.iter().map(|(l, _)| l.clone()).collect())),
+                _ => None,
+            })
+            .collect();
+        let mut lists = Vec::new();
+        for (i, (name, all)) in choices.iter().enumerate() {
+            let ok: Vec<String> = if self.requires.is_empty() {
+                all.clone()
+            } else {
+                all.iter()
+                    .filter(|l| {
+                        let mut s = st.clone();
+                        s.insert(name.clone(), json!(l));
+                        self.completes(&choices[i + 1..], &mut s)
+                    })
+                    .cloned()
+                    .collect()
+            };
+            let ok = if ok.is_empty() { all.clone() } else { ok };
+            if !st[name].as_str().map_or(false, |v| ok.iter().any(|l| l == v)) {
+                st.insert(name.clone(), json!(ok[0]));
+            }
+            lists.push((name.clone(), ok));
+        }
+        (lists, st)
+    }
+
+    /// Whether some labels of the `rest` choice options make `s` runnable.
+    fn completes(&self, rest: &[(String, Vec<String>)], s: &mut Map<String, Value>) -> bool {
+        let Some(((name, all), rest)) = rest.split_first() else {
+            return self.values(&Value::Object(s.clone())).map_or(false, |v| self.missing_files(&v).is_empty());
+        };
+        let keep = s[name].clone();
+        let found = all.iter().any(|l| {
+            s.insert(name.clone(), json!(l));
+            self.completes(rest, s)
+        });
+        s.insert(name.clone(), keep);
+        found
     }
 
     /// The chosen values (from the dialog), checked and completed with defaults.
@@ -358,10 +406,17 @@ impl Filter {
         (text, lists)
     }
 
+    /// Fills placeholders, inner ones first: {model.x{scale}} -> {model.x2} -> its value.
     fn fill(s: &str, text: &[(String, String)]) -> String {
         let mut out = s.to_string();
-        for (k, v) in text {
-            out = out.replace(&format!("{{{k}}}"), v);
+        for _ in 0..4 {
+            let before = out.clone();
+            for (k, v) in text {
+                out = out.replace(&format!("{{{k}}}"), v);
+            }
+            if out == before {
+                break;
+            }
         }
         out
     }

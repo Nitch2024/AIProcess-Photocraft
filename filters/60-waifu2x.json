@@ -1,8 +1,7 @@
 {
-  "label": "SRMD x2",
-  "description": "SRMD",
-  "scale": 2,
-  "command": "srmd-ncnn-vulkan-20220728-windows/srmd-ncnn-vulkan.exe",
+  "label": "waifu2x",
+  "description": "waifu2x (anime and illustrations)",
+  "command": "waifu2x-ncnn-vulkan-20250504-windows/waifu2x-ncnn-vulkan.exe",
   "args": [
     "-i",
     "{input}",
@@ -11,7 +10,7 @@
     "-s",
     "2",
     "-m",
-    "models-srmd",
+    "{model}",
     "-n",
     "{denoise}",
     "-t",
@@ -19,22 +18,31 @@
   ],
   "progress": "percent",
   "options": {
+    "scale": {
+      "type": "choice",
+      "default": "x2",
+      "choices": {
+        "x2": "2"
+      }
+    },
+    "model": {
+      "type": "choice",
+      "default": "Cunet",
+      "choices": {
+        "Cunet": "models-cunet",
+        "Upconv7 anime": "models-upconv_7_anime_style_art_rgb",
+        "Upconv7 photo": "models-upconv_7_photo"
+      }
+    },
     "denoise": {
       "type": "choice",
-      "default": "Denoise 3",
+      "default": "Denoise 0",
       "choices": {
         "Denoise 0": "0",
         "Denoise 1": "1",
         "Denoise 2": "2",
         "Denoise 3": "3",
-        "Denoise 4": "4",
-        "Denoise 5": "5",
-        "Denoise 6": "6",
-        "Denoise 7": "7",
-        "Denoise 8": "8",
-        "Denoise 9": "9",
-        "Denoise 10": "10",
-        "None (noise-free model)": "-1"
+        "No denoise": "-1"
       }
     },
     "tileSize": {
