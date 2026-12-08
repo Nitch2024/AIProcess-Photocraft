@@ -17,6 +17,7 @@ Tested with PhotoCraft 0.24.2 on Windows.
 [BiRefNet background removal by Peng Zheng et al.](https://github.com/ZhengPeng7/BiRefNet), run with [stable-diffusion.cpp by leejet](https://github.com/leejet/stable-diffusion.cpp)  
 [X-Restormer image restoration by Xiangyu Chen et al.](https://github.com/Andrew0613/X-Restormer), run with [stable-diffusion.cpp by leejet](https://github.com/leejet/stable-diffusion.cpp)  
 [NAFNet image restoration by Liangyu Chen et al.](https://github.com/megvii-research/NAFNet), run with [stable-diffusion.cpp by leejet](https://github.com/leejet/stable-diffusion.cpp)  
+[ClearView NAFNet deraining models by dronefreak](https://github.com/dronefreak/clearview), run with [stable-diffusion.cpp by leejet](https://github.com/leejet/stable-diffusion.cpp)  
 [DA-CLIP universal image restoration by Ziwei Luo et al.](https://github.com/Algolzw/daclip-uir), run with [stable-diffusion.cpp by leejet](https://github.com/leejet/stable-diffusion.cpp)  
 
 # Download Release and Install

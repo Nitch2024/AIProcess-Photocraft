@@ -14,7 +14,7 @@
   4. Background removal: sd-cli for BEN3 and BiRefNet, release v0.3.0-ben3 of
      https://github.com/Nitch2024/stable-diffusion.cpp-ben3, into plugins\steppe\BEN3,
      and their weights from Hugging Face (BEN3, the seven BiRefNet models and the ViTMatte refiner, about 3.5 GB).
-  5. Image restoration: sd-cli for X-Restormer, NAFNet and DA-CLIP, release v0.3.0-ir of
+  5. Image restoration: sd-cli for X-Restormer, NAFNet and DA-CLIP, release v0.4.0-ir of
      https://github.com/Nitch2024/stable-diffusion.cpp-ir, into plugins\steppe\IR, and
      their weights from the authors' Google Drive and Hugging Face, converted to IR\models\*.safetensors
      (needs Python; gdown, torch and safetensors are installed with pip if missing).
@@ -28,7 +28,8 @@
   Restoration weights (X-Restormer, NAFNet, DA-CLIP): all (default), or names among
   xrestormer-sr-x4, xrestormer-denoise, xrestormer-deblur, xrestormer-derain,
   xrestormer-dehaze, nafnet-sidd-width32, nafnet-sidd-width64, nafnet-gopro-width32,
-  nafnet-gopro-width64, nafnet-reds-width64, daclip-uir.
+  nafnet-gopro-width64, nafnet-reds-width64, nafnet-derain-small, nafnet-derain,
+  nafnet-derain-large, daclip-uir.
 
   Files already complete are skipped and interrupted downloads resume, so the script can
   be run again at any time. It asks for administrator rights itself (Program Files).
@@ -84,8 +85,8 @@ $MattingWeights = [ordered]@{
     "birefnet-lite-2k"    = @("ZhengPeng7/BiRefNet_lite-2K", "model.safetensors", "BiRefNet_lite-2K.safetensors")
     "vitmatte"            = @("hustvl/vitmatte-small-composition-1k", "model.safetensors", "ViTMatte-small-composition-1k.safetensors")
 }
-$IrVersion = "v0.3.0-ir"
-$IrZip = "https://github.com/Nitch2024/stable-diffusion.cpp-ir/releases/download/$IrVersion/stable-diffusion.cpp-ir-972d169-win-x64-vulkan.zip"
+$IrVersion = "v0.4.0-ir"
+$IrZip = "https://github.com/Nitch2024/stable-diffusion.cpp-ir/releases/download/$IrVersion/stable-diffusion.cpp-ir-ff00653-win-x64-vulkan.zip"
 # Restoration weights (Google Drive only, converted to safetensors by the release's scripts):
 # name = local file stem, converter, Drive file id or X-Restormer folder path, extra converter args.
 $IrXRestormerFolder = "https://drive.google.com/drive/folders/16WxegSAN_sescgrfW4ZMO4b6TcR_7T24"
@@ -100,6 +101,9 @@ $IrWeights = [ordered]@{
     "nafnet-gopro-width32" = @("convert_nafnet.py", "1Fr2QadtDCEXg6iwWX8OzeZLbHOx2t5Bj")
     "nafnet-gopro-width64" = @("convert_nafnet.py", "1S0PVRbyTakYY9a82kujgZLbMihfNBLfC")
     "nafnet-reds-width64" = @("convert_nafnet.py", "14D4V4raNYIOhETfcuuLI3bGLB-OYIv6X")
+    "nafnet-derain-small" = @("convert_nafnet.py", "dronefreak/clearview-derain-nafnet-small", "model.safetensors")
+    "nafnet-derain"       = @("convert_nafnet.py", "dronefreak/clearview-derain-nafnet", "model.safetensors")
+    "nafnet-derain-large" = @("convert_nafnet.py", "dronefreak/clearview-derain-nafnet-large", "model.safetensors")
     "daclip-uir"          = @("convert_daclip.py", "weblzw/daclip-uir-ViT-B-32-irsde", "daclip_ViT-B-32.pt", "universal-ir.pth", "--fp16")
 }
 $SteppeZip = "https://github.com/Nitch2024/stable-diffusion.cpp-steppe/releases/download/$SteppeVersion/stable-diffusion.cpp-steppe-362ae4c-win-x64-vulkan.zip"
@@ -376,10 +380,10 @@ if ($Skip -notcontains "IR") {
                 $conv, $src, $extra = $IrWeights[$name]
                 Write-Host "`n[$name]"
                 try {
-                    if ($conv -eq "convert_daclip.py") {
-                        # Two Hugging Face checkpoints merged into one file: src is the repo, extra the files.
+                    if ($src -like "*/*") {
+                        # Hugging Face: src is the repo, extra the files (DA-CLIP merges two).
                         $pth = @($extra | Where-Object { $_ -notlike "--*" } | ForEach-Object {
-                            $f = Join-Path $irTmp $_
+                            $f = Join-Path $irTmp "$name-$_"
                             Save-Url "https://huggingface.co/$src/resolve/main/$_" $f
                             $f })
                         $extra = @($extra | Where-Object { $_ -like "--*" })

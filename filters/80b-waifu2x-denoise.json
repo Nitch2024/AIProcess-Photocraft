@@ -1,0 +1,50 @@
+{
+  "label": "waifu2x",
+  "description": "waifu2x denoising at 1x (anime and illustrations)",
+  "command": "waifu2x-ncnn-vulkan-20250504-windows/waifu2x-ncnn-vulkan.exe",
+  "args": [
+    "-i",
+    "{input}",
+    "-o",
+    "{output}",
+    "-s",
+    "1",
+    "-m",
+    "models-cunet",
+    "-n",
+    "{denoise}",
+    "-t",
+    "{tileSize}"
+  ],
+  "progress": "percent",
+  "options": {
+    "denoise": {
+      "type": "choice",
+      "default": "Denoise 1",
+      "choices": {
+        "Denoise 0": "0",
+        "Denoise 1": "1",
+        "Denoise 2": "2",
+        "Denoise 3": "3"
+      }
+    },
+    "tileSize": {
+      "type": "choice",
+      "default": "Auto",
+      "showInLayerName": false,
+      "choices": {
+        "Auto": "0",
+        "32": "32",
+        "64": "64",
+        "128": "128",
+        "256": "256",
+        "512": "512"
+      }
+    }
+  },
+  "menu": "AI Denoise",
+  "layerName": "waifu2x Denoise",
+  "requires": [
+    "{command_dir}/models-cunet/noise{denoise}_model.bin"
+  ]
+}

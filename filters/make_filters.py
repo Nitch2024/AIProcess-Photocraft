@@ -120,6 +120,12 @@ entry("60-waifu2x", "waifu2x", "waifu2x (anime and illustrations)", WAIFU,
       NCNN_IO + ["-s", "2", "-m", "{model}", "-n", "{denoise}", "-t", "{tileSize}"],
       {"scale": scales(2), "model": {"type": "choice", "default": "Cunet", "choices": waifu_models},
        "denoise": denoise(waifu_noise, "Denoise 0"), "tileSize": NCNN_TILE})
+# waifu2x at 1x: denoise only. Only Cunet ships the 1x models (noise0-3_model).
+entry("80b-waifu2x-denoise", "waifu2x", "waifu2x denoising at 1x (anime and illustrations)", WAIFU,
+      NCNN_IO + ["-s", "1", "-m", "models-cunet", "-n", "{denoise}", "-t", "{tileSize}"],
+      {"denoise": denoise({k: v for k, v in waifu_noise.items() if v != "-1"}, "Denoise 1"), "tileSize": NCNN_TILE},
+      menu="AI Denoise", layer_name="waifu2x Denoise",
+      requires=["{command_dir}/models-cunet/noise{denoise}_model.bin"])
 
 # ViTMatte refiner (v0.3.0-ben3): refines the BEN3/BiRefNet mask's edges; the trimap's
 # unknown band is trimapRadius pixels on each side of the coarse edge (sd-cli accepts 0-256).
@@ -193,6 +199,9 @@ restore("81-nafnet-denoise", "NAFNet", "Denoise", NAF, "AI Denoise",
         {"Width 64": "nafnet-sidd-width64", "Width 32 fast": "nafnet-sidd-width32"})
 restore("82-xrestormer-derain", "X-Restormer", "Derain", XR, "AI Derain", {"Derain": "xrestormer-derain"})
 # Dehazing needs the whole image in one tile (tiles drift visibly).
+# ClearView's NAFNet deraining models (v0.4.0-ir), trained on synthetic and real rain.
+restore("82b-nafnet-derain", "NAFNet", "Derain", "NAFNet deraining (ClearView by dronefreak)", "AI Derain",
+        {"Mid": "nafnet-derain", "Large": "nafnet-derain-large", "Small fast": "nafnet-derain-small"})
 restore("83-xrestormer-dehaze", "X-Restormer", "Dehaze", XR, "AI Dehaze", {"Dehaze": "xrestormer-dehaze"}, tile="4096")
 restore("84-xrestormer-deblur", "X-Restormer", "Deblur", XR, "AI Deblur", {"Deblur": "xrestormer-deblur"})
 restore("85-nafnet-deblur", "NAFNet", "Deblur", NAF, "AI Deblur",

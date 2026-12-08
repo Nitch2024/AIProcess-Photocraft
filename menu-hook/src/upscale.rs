@@ -212,7 +212,7 @@ fn run(filter: &Filter, values: &serde_json::Map<String, Value>) -> Res<()> {
     let _temp = TempFiles(vec![src.clone(), dst.clone()]);
 
     progress(0.03, &format!("Exporting '{stem}'"));
-    pc.call("app.save", json!({ "path": src }))?;
+    export_flat(&mut pc, &src)?;
     if !src.exists() {
         return Err(format!("PhotoCraft did not write {}", src.display()));
     }
@@ -236,6 +236,33 @@ fn run(filter: &Filter, values: &serde_json::Map<String, Value>) -> Res<()> {
 
 /// Adds `result` to the document as a new layer, first resizing the document (all its
 /// layers) to the result's size.
+/// Saves the active document as a PNG. With more than one layer, a merged duplicate is
+/// saved and closed instead, so PhotoCraft doesn't warn that the layers were flattened.
+fn export_flat(pc: &mut Control, path: &Path) -> Res<()> {
+    let layers = pc.exec("layer.list", json!({}))?["layers"].as_array().map_or(0, |l| l.len());
+    if layers <= 1 {
+        return pc.call("app.save", json!({ "path": path })).map(|_| ());
+    }
+    let before = pc.documents()?;
+    let active = pc.exec("document.inspect", json!({}))?;
+    let key = |d: &Value| (d["path"].clone(), d["name"].clone());
+    let src_idx = before.iter().position(|d| key(d) == key(&active));
+    pc.exec("image.duplicate", json!({ "mergedOnly": true }))?;
+    let dup_idx = before.len();
+    if pc.documents()?.len() != dup_idx + 1 {
+        return Err("PhotoCraft did not duplicate the document".into());
+    }
+    pc.exec("document.activate", json!({ "document": dup_idx }))?;
+    let saved = pc.call("app.save", json!({ "path": path }));
+    let closed = pc.exec("file.close", json!({ "document": dup_idx, "save": "discard" }));
+    if let Some(i) = src_idx {
+        let _ = pc.exec("document.activate", json!({ "document": i }));
+    }
+    crate::recent::request_cleanup(path); // keep the temporary file out of Open Recent
+    saved?;
+    closed.map(|_| ())
+}
+
 fn apply_in_place(pc: &mut Control, doc: &Value, result: &Path, layer_name: &str) -> Res<()> {
     let before = pc.documents()?;
     let key = |d: &Value| (d["path"].clone(), d["name"].clone());
