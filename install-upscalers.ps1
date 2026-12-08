@@ -14,11 +14,21 @@
   4. Background removal: sd-cli for BEN3 and BiRefNet, release v0.3.0-ben3 of
      https://github.com/Nitch2024/stable-diffusion.cpp-ben3, into plugins\steppe\BEN3,
      and their weights from Hugging Face (BEN3, the seven BiRefNet models and the ViTMatte refiner, about 3.5 GB).
+  5. Image restoration: sd-cli for X-Restormer, NAFNet and DA-CLIP, release v0.3.0-ir of
+     https://github.com/Nitch2024/stable-diffusion.cpp-ir, into plugins\steppe\IR, and
+     their weights from the authors' Google Drive and Hugging Face, converted to IR\models\*.safetensors
+     (needs Python; gdown, torch and safetensors are installed with pip if missing).
 
 .PARAMETER RemoveBgModels
   Background-removal weights to download: all (default), or names among ben3, birefnet,
   birefnet-lite, birefnet-matting, birefnet-dynamic, birefnet-hr, birefnet-hr-matting,
   birefnet-lite-2k, vitmatte.
+
+.PARAMETER RestoreModels
+  Restoration weights (X-Restormer, NAFNet, DA-CLIP): all (default), or names among
+  xrestormer-sr-x4, xrestormer-denoise, xrestormer-deblur, xrestormer-derain,
+  xrestormer-dehaze, nafnet-sidd-width32, nafnet-sidd-width64, nafnet-gopro-width32,
+  nafnet-gopro-width64, nafnet-reds-width64, daclip-uir.
 
   Files already complete are skipped and interrupted downloads resume, so the script can
   be run again at any time. It asks for administrator rights itself (Program Files).
@@ -29,7 +39,7 @@
   Groups: wan, flux2, h3, base, all. Default: wan flux2 h3.
 
 .PARAMETER Skip
-  Parts to leave out: AIProcess, Steppe, Weights (Steppe's), BEN3.
+  Parts to leave out: AIProcess, Steppe, Weights (Steppe's), BEN3, IR.
 
 .PARAMETER Force
   Download and reinstall the AIProcess upscalers and sd-cli even if already installed
@@ -47,8 +57,9 @@
 #>
 param(
     [string[]]$SteppeModels = @("wan", "flux2", "h3"),
-    [ValidateSet("AIProcess", "Steppe", "Weights", "BEN3")][string[]]$Skip = @(),
+    [ValidateSet("AIProcess", "Steppe", "Weights", "BEN3", "IR")][string[]]$Skip = @(),
     [string[]]$RemoveBgModels = @("all"),
+    [string[]]$RestoreModels = @("all"),
     [switch]$Force,
     [string]$PhotoCraftDir = $PSScriptRoot
 )
@@ -70,8 +81,26 @@ $MattingWeights = [ordered]@{
     "birefnet-dynamic"    = @("ZhengPeng7/BiRefNet_dynamic", "model.safetensors", "BiRefNet_dynamic.safetensors")
     "birefnet-hr"         = @("ZhengPeng7/BiRefNet_HR", "model.safetensors", "BiRefNet_HR.safetensors")
     "birefnet-hr-matting" = @("ZhengPeng7/BiRefNet_HR-matting", "model.safetensors", "BiRefNet_HR-matting.safetensors")
-    "birefnet-lite-2k, vitmatte"    = @("ZhengPeng7/BiRefNet_lite-2K", "model.safetensors", "BiRefNet_lite-2K.safetensors")
+    "birefnet-lite-2k"    = @("ZhengPeng7/BiRefNet_lite-2K", "model.safetensors", "BiRefNet_lite-2K.safetensors")
     "vitmatte"            = @("hustvl/vitmatte-small-composition-1k", "model.safetensors", "ViTMatte-small-composition-1k.safetensors")
+}
+$IrVersion = "v0.3.0-ir"
+$IrZip = "https://github.com/Nitch2024/stable-diffusion.cpp-ir/releases/download/$IrVersion/stable-diffusion.cpp-ir-972d169-win-x64-vulkan.zip"
+# Restoration weights (Google Drive only, converted to safetensors by the release's scripts):
+# name = local file stem, converter, Drive file id or X-Restormer folder path, extra converter args.
+$IrXRestormerFolder = "https://drive.google.com/drive/folders/16WxegSAN_sescgrfW4ZMO4b6TcR_7T24"
+$IrWeights = [ordered]@{
+    "xrestormer-sr-x4"    = @("convert_xrestormer.py", "SR\net_g_latest.pth", "--scale", "4")
+    "xrestormer-denoise"  = @("convert_xrestormer.py", "Denoising\denoise_300k.pth")
+    "xrestormer-deblur"   = @("convert_xrestormer.py", "Deblurring\net_g_latest.pth")
+    "xrestormer-derain"   = @("convert_xrestormer.py", "Deraining\net_g_155000.pth")
+    "xrestormer-dehaze"   = @("convert_xrestormer.py", "Dehazing\dehaze_300k.pth")
+    "nafnet-sidd-width32" = @("convert_nafnet.py", "1lsByk21Xw-6aW7epCwOQxvm6HYCQZPHZ")
+    "nafnet-sidd-width64" = @("convert_nafnet.py", "14Fht1QQJ2gMlk4N1ERCRuElg8JfjrWWR")
+    "nafnet-gopro-width32" = @("convert_nafnet.py", "1Fr2QadtDCEXg6iwWX8OzeZLbHOx2t5Bj")
+    "nafnet-gopro-width64" = @("convert_nafnet.py", "1S0PVRbyTakYY9a82kujgZLbMihfNBLfC")
+    "nafnet-reds-width64" = @("convert_nafnet.py", "14D4V4raNYIOhETfcuuLI3bGLB-OYIv6X")
+    "daclip-uir"          = @("convert_daclip.py", "weblzw/daclip-uir-ViT-B-32-irsde", "daclip_ViT-B-32.pt", "universal-ir.pth", "--fp16")
 }
 $SteppeZip = "https://github.com/Nitch2024/stable-diffusion.cpp-steppe/releases/download/$SteppeVersion/stable-diffusion.cpp-steppe-362ae4c-win-x64-vulkan.zip"
 $AIProcessTools = @(
@@ -298,10 +327,81 @@ if ($Skip -notcontains "BEN3") {
     }
 }
 
+if ($Skip -notcontains "IR") {
+    # IR\ir-version.txt records the installed release, as for BEN3.
+    $irDir = Join-Path $plugin "IR"
+    $irVersionFile = Join-Path $irDir "ir-version.txt"
+    $haveIr = (Test-Path (Join-Path $irDir "sd-cli.exe")) -and
+        (Test-Path $irVersionFile) -and ((Get-Content $irVersionFile -Raw).Trim() -eq $IrVersion)
+    if ($haveIr -and -not $Force) {
+        Write-Host "`n[IR sd-cli $IrVersion] already installed (use -Force to reinstall)"
+    } else {
+        Write-Host "`n[IR sd-cli $IrVersion] $IrZip"
+        try {
+            $zip = Join-Path $downloads (Split-Path $IrZip -Leaf)
+            Save-Url $IrZip $zip
+            Expand-Into $zip $irDir @()
+            Set-Content -Path $irVersionFile -Value $IrVersion -Encoding ascii
+            Remove-Item -Force $zip
+        } catch { Write-Host "  failed: $_" -ForegroundColor Red; $failed += "IR" }
+    }
+    # The weights are PyTorch checkpoints on Google Drive: gdown fetches them and the
+    # release's converters write IR\models\<name>.safetensors (needs Python with torch).
+    $wanted = if ($RestoreModels -contains "all") { @($IrWeights.Keys) } else { $RestoreModels }
+    $todo = @($wanted | Where-Object {
+        if (-not $IrWeights.Contains($_)) { throw "unknown restoration model '$_' (use: all, $(@($IrWeights.Keys) -join ', '))" }
+        $Force -or -not (Test-Path (Join-Path $irDir "models\$_.safetensors")) })
+    foreach ($name in @($wanted | Where-Object { $todo -notcontains $_ })) { Write-Host "`n[$name] already converted" }
+    if ($todo) {
+        $py = @("py", "python") | Where-Object { Get-Command $_ -ErrorAction SilentlyContinue } | Select-Object -First 1
+        if (-not $py) {
+            Write-Host "`n[restoration weights] Python is needed to convert them (https://www.python.org); skipped" -ForegroundColor Red
+            $failed += $todo
+        } else {
+            # gdown and pip report progress on stderr, which "Stop" would turn into an error.
+            $ErrorActionPreference = "Continue"
+            & $py -c "import gdown, torch, safetensors" 2>$null
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "`n[restoration weights] installing gdown, torch and safetensors for $py"
+                & $py -m pip install --quiet gdown torch safetensors
+            }
+            $irTmp = Join-Path $downloads "ir"
+            New-Item -ItemType Directory -Force (Join-Path $irDir "models"), $irTmp | Out-Null
+            $xrDir = Join-Path $irTmp "X-Restormer"
+            if (@($todo | Where-Object { $IrWeights[$_][0] -eq "convert_xrestormer.py" })) {
+                Write-Host "`n[X-Restormer] downloading the authors' Google Drive folder (5 x 104 MB)"
+                & $py -m gdown --folder $IrXRestormerFolder -O $xrDir
+            }
+            foreach ($name in $todo) {
+                $conv, $src, $extra = $IrWeights[$name]
+                Write-Host "`n[$name]"
+                try {
+                    if ($conv -eq "convert_daclip.py") {
+                        # Two Hugging Face checkpoints merged into one file: src is the repo, extra the files.
+                        $pth = @($extra | Where-Object { $_ -notlike "--*" } | ForEach-Object {
+                            $f = Join-Path $irTmp $_
+                            Save-Url "https://huggingface.co/$src/resolve/main/$_" $f
+                            $f })
+                        $extra = @($extra | Where-Object { $_ -like "--*" })
+                    } elseif ($conv -eq "convert_nafnet.py") {
+                        $pth = Join-Path $irTmp "$name.pth"
+                        & $py -m gdown $src -O $pth
+                    } else { $pth = Join-Path $xrDir $src }
+                    foreach ($f in $pth) { if (-not (Test-Path $f)) { throw "download failed" } }
+                    & $py (Join-Path $irDir $conv) $pth (Join-Path $irDir "models\$name.safetensors") @($extra | Where-Object { $_ })
+                    if ($LASTEXITCODE -ne 0) { throw "conversion failed" }
+                } catch { Write-Host "  failed: $_" -ForegroundColor Red; $failed += $name }
+            }
+            Remove-Item -Recurse -Force $irTmp -ErrorAction SilentlyContinue
+            $ErrorActionPreference = "Stop"
+        }
+    }
+}
+
 if ((Test-Path $downloads) -and -not (Get-ChildItem $downloads)) { Remove-Item $downloads }
 Write-Host ""
 if ($failed) {
     Write-Host "Failed: $($failed -join ', '). Run the script again to retry (downloads resume)." -ForegroundColor Red
     exit 1
 }
-Write-Host "Done. Restart PhotoCraft to use the Filter > AI Upscale and AI Remove Background menus." -ForegroundColor Green
+Write-Host "Done. Restart PhotoCraft to use the Filter > AI Upscale, AI Remove Background, AI Denoise, AI Derain, AI Dehaze and AI Deblur menus." -ForegroundColor Green

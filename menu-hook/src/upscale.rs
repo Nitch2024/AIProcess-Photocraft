@@ -230,7 +230,7 @@ fn run(filter: &Filter, values: &serde_json::Map<String, Value>) -> Res<()> {
         .filter(|o| o.in_layer_name && matches!(o.kind, crate::filters::OptKind::Choice(_)))
         .filter_map(|o| values.get(&o.name).and_then(|v| v.as_str()).map(String::from))
         .collect();
-    let layer = if picks.is_empty() { filter.label.clone() } else { format!("{} ({})", filter.label, picks.join(", ")) };
+    let layer = if picks.is_empty() { filter.layer_name.clone() } else { format!("{} ({})", filter.layer_name, picks.join(", ")) };
     apply_in_place(&mut pc, &doc, &dst, &layer)
 }
 

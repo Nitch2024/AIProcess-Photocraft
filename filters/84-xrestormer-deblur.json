@@ -1,0 +1,52 @@
+{
+  "label": "X-Restormer",
+  "description": "X-Restormer image restoration by Xiangyu Chen et al.",
+  "command": "IR/sd-cli.exe",
+  "args": [
+    "-M",
+    "upscale",
+    "--upscale-model",
+    "{command_dir}/models/xrestormer-deblur.safetensors",
+    "-i",
+    "{input}",
+    "-o",
+    "{output}",
+    "{tileSize}"
+  ],
+  "progress": "sd-cli",
+  "options": {
+    "tileSize": {
+      "type": "choice",
+      "default": "Auto",
+      "showInLayerName": false,
+      "choices": {
+        "Auto": [],
+        "512": [
+          "--upscale-tile-size",
+          "512"
+        ],
+        "768": [
+          "--upscale-tile-size",
+          "768"
+        ],
+        "1024": [
+          "--upscale-tile-size",
+          "1024"
+        ],
+        "2048": [
+          "--upscale-tile-size",
+          "2048"
+        ],
+        "4096": [
+          "--upscale-tile-size",
+          "4096"
+        ]
+      }
+    }
+  },
+  "menu": "AI Deblur",
+  "layerName": "X-Restormer Deblur",
+  "requires": [
+    "{command_dir}/models/xrestormer-deblur.safetensors"
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "label": "DA-CLIP",
+  "description": "DA-CLIP universal image restoration by Ziwei Luo et al. (slow)",
+  "command": "IR/sd-cli.exe",
+  "args": [
+    "-M",
+    "upscale",
+    "--upscale-model",
+    "{command_dir}/models/daclip-uir.safetensors",
+    "-i",
+    "{input}",
+    "-o",
+    "{output}",
+    "{tileSize}"
+  ],
+  "progress": "sd-cli",
+  "options": {
+    "tileSize": {
+      "type": "choice",
+      "default": "Auto",
+      "showInLayerName": false,
+      "choices": {
+        "Auto": [],
+        "512": [
+          "--upscale-tile-size",
+          "512"
+        ],
+        "768": [
+          "--upscale-tile-size",
+          "768"
+        ],
+        "1024": [
+          "--upscale-tile-size",
+          "1024"
+        ],
+        "2048": [
+          "--upscale-tile-size",
+          "2048"
+        ],
+        "4096": [
+          "--upscale-tile-size",
+          "4096"
+        ]
+      }
+    }
+  },
+  "menu": "AI Denoise",
+  "layerName": "DA-CLIP Denoise",
+  "requires": [
+    "{command_dir}/models/daclip-uir.safetensors"
+  ]
+}

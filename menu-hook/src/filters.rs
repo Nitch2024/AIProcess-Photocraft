@@ -8,6 +8,7 @@
 //!   "description": "Anime-style upscaler",          // optional
 //!   "menu": "AI Upscale",                           // optional: the Filter submenu (default AI Upscale)
 //!   "submenu": "More",                              // optional: Filter > AI Upscale > More > label
+//!   "layerName": "Real-CUGAN",                      // optional: result layer name (default the label)
 //!   "command": "realcugan/realcugan-ncnn-vulkan.exe", // absolute, or relative to plugins\steppe
 //!   "args": ["-i", "{input}", "-o", "{output}", "-s", "{scale}", "-m", "{model}", "-n", "{denoise}"],
 //!   "progress": "percent",                          // "sd-cli", "percent" (NN.NN% lines) or "none"
@@ -70,6 +71,8 @@ pub struct Filter {
     /// Id in PhotoCraft: "steppe.<file stem>" (command and plug-in).
     pub id: String,
     pub label: String,
+    /// Start of the result layer's name ("layerName", default the label).
+    pub layer_name: String,
     /// Menu text: the label with "…" (it opens a dialog).
     pub menu_label: String,
     pub description: String,
@@ -234,6 +237,7 @@ fn parse(file: &Path) -> Result<Filter, String> {
     Ok(Filter {
         id: format!("steppe.{id}"),
         menu_label: format!("{label}\u{2026}"),
+        layer_name: v["layerName"].as_str().map(String::from).unwrap_or_else(|| label.clone()),
         label,
         description: v["description"].as_str().unwrap_or("").chars().take(200).collect(),
         command,

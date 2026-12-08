@@ -44,11 +44,13 @@ def scales(*ns, default=None):
     return {"type": "choice", "default": f"x{default or ns[0]}", "choices": {f"x{n}": str(n) for n in ns}}
 
 
-def entry(stem, label, description, command, args, options, progress="percent", requires=None, menu=None):
+def entry(stem, label, description, command, args, options, progress="percent", requires=None, menu=None, layer_name=None):
     f = {"label": label, "description": description, "command": command,
          "args": args, "progress": progress, "options": options}
     if menu:
         f["menu"] = menu
+    if layer_name:
+        f["layerName"] = layer_name
     if requires:
         f["requires"] = requires
     files[stem] = f
@@ -159,6 +161,51 @@ entry("71-birefnet", "BiRefNet", "BiRefNet background removal by Peng Zheng et a
       {"model": {"type": "choice", "default": "General", "choices": birefnet_models}, **REFINER},
       progress="sd-cli", menu="AI Remove Background",
       requires=["{command_dir}/models/matting/{model.file}"])
+
+# Image restoration (stable-diffusion.cpp-ir, v0.2.0-ir): X-Restormer (one model per task,
+# SR is x4) and NAFNet (camera noise, motion blur), all through sd-cli's upscale mode.
+# Its own sd-cli lives in IR\, the converted weights in IR\models\.
+IR = "IR/sd-cli.exe"
+ir_tile = {"type": "choice", "default": "Auto", "showInLayerName": False,
+           "choices": {"Auto": [], **{str(n): ["--upscale-tile-size", str(n)] for n in (512, 768, 1024, 2048, 4096)}}}
+def restore(stem, label, task, description, menu, models, default=None, scale=None, tile=None):
+    """models: label -> weights file stem in IR/models (one model: no model choice)."""
+    opts = {}
+    if scale:
+        opts["scale"] = scales(scale)
+    if len(models) > 1:
+        opts["model"] = {"type": "choice", "default": default or next(iter(models)), "choices": models}
+        weights = "{model}"
+    else:
+        weights = next(iter(models.values()))
+    t = dict(ir_tile, default=tile) if tile else ir_tile
+    opts["tileSize"] = t
+    entry(stem, label, description, IR,
+          ["-M", "upscale", "--upscale-model", "{command_dir}/models/" + weights + ".safetensors",
+           "-i", "{input}", "-o", "{output}", "{tileSize}"],
+          opts, progress="sd-cli", menu=menu, layer_name=f"{label} {task}", requires=["{command_dir}/models/" + weights + ".safetensors"])
+
+XR = "X-Restormer image restoration by Xiangyu Chen et al."
+NAF = "NAFNet image restoration by Liangyu Chen et al."
+restore("45-xrestormer-sr", "X-Restormer", "SR", XR, None, {"SR": "xrestormer-sr-x4"}, scale=4)
+restore("80-xrestormer-denoise", "X-Restormer", "Denoise", XR, "AI Denoise", {"Denoise": "xrestormer-denoise"})
+restore("81-nafnet-denoise", "NAFNet", "Denoise", NAF, "AI Denoise",
+        {"Width 64": "nafnet-sidd-width64", "Width 32 fast": "nafnet-sidd-width32"})
+restore("82-xrestormer-derain", "X-Restormer", "Derain", XR, "AI Derain", {"Derain": "xrestormer-derain"})
+# Dehazing needs the whole image in one tile (tiles drift visibly).
+restore("83-xrestormer-dehaze", "X-Restormer", "Dehaze", XR, "AI Dehaze", {"Dehaze": "xrestormer-dehaze"}, tile="4096")
+restore("84-xrestormer-deblur", "X-Restormer", "Deblur", XR, "AI Deblur", {"Deblur": "xrestormer-deblur"})
+restore("85-nafnet-deblur", "NAFNet", "Deblur", NAF, "AI Deblur",
+        {"Motion blur": "nafnet-gopro-width64", "Motion blur fast": "nafnet-gopro-width32",
+         "Motion blur and JPEG": "nafnet-reds-width64"})
+
+# DA-CLIP (v0.3.0-ir): one model that detects the degradation itself (noise, blur, JPEG,
+# haze, rain, raindrops, low light, shadows, snow), so it is offered in every restoration
+# menu. Slow: 100 diffusion steps per 512 tile.
+DAC = "DA-CLIP universal image restoration by Ziwei Luo et al. (slow)"
+for stem, task, menu in (("86-daclip-denoise", "Denoise", "AI Denoise"), ("87-daclip-derain", "Derain", "AI Derain"),
+                         ("88-daclip-dehaze", "Dehaze", "AI Dehaze"), ("89-daclip-deblur", "Deblur", "AI Deblur")):
+    restore(stem, "DA-CLIP", task, DAC, menu, {"Universal": "daclip-uir"})
 
 for old in here.glob("*.json"):
     old.unlink()

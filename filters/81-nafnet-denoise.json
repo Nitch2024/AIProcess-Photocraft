@@ -1,0 +1,60 @@
+{
+  "label": "NAFNet",
+  "description": "NAFNet image restoration by Liangyu Chen et al.",
+  "command": "IR/sd-cli.exe",
+  "args": [
+    "-M",
+    "upscale",
+    "--upscale-model",
+    "{command_dir}/models/{model}.safetensors",
+    "-i",
+    "{input}",
+    "-o",
+    "{output}",
+    "{tileSize}"
+  ],
+  "progress": "sd-cli",
+  "options": {
+    "model": {
+      "type": "choice",
+      "default": "Width 64",
+      "choices": {
+        "Width 64": "nafnet-sidd-width64",
+        "Width 32 fast": "nafnet-sidd-width32"
+      }
+    },
+    "tileSize": {
+      "type": "choice",
+      "default": "Auto",
+      "showInLayerName": false,
+      "choices": {
+        "Auto": [],
+        "512": [
+          "--upscale-tile-size",
+          "512"
+        ],
+        "768": [
+          "--upscale-tile-size",
+          "768"
+        ],
+        "1024": [
+          "--upscale-tile-size",
+          "1024"
+        ],
+        "2048": [
+          "--upscale-tile-size",
+          "2048"
+        ],
+        "4096": [
+          "--upscale-tile-size",
+          "4096"
+        ]
+      }
+    }
+  },
+  "menu": "AI Denoise",
+  "layerName": "NAFNet Denoise",
+  "requires": [
+    "{command_dir}/models/{model}.safetensors"
+  ]
+}
