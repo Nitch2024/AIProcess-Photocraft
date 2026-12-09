@@ -11,6 +11,8 @@ pub struct Image {
     pub base: usize,
     text: Range<usize>, // RVA range of executable code
     data: Vec<Range<usize>>, // RVA ranges of read-only / data sections
+    /// RVA ranges of writable sections (statics live there).
+    pub rw: Vec<Range<usize>>,
     pdata: &'static [[u32; 3]], // RUNTIME_FUNCTION { begin, end, unwind }
     leas: std::cell::OnceCell<Vec<(u32, u32)>>,
 }
@@ -48,6 +50,7 @@ impl Image {
         let exc_size = rd::<u32>(opt + 112 + 3 * 8 + 4) as usize;
         let mut text = 0..0;
         let mut data = Vec::new();
+        let mut rw = Vec::new();
         for i in 0..nsec {
             let sh = opt + opt_size + i * 40;
             let vsize = rd::<u32>(sh + 8) as usize;
@@ -61,13 +64,16 @@ impl Image {
             } else if ch & 0x4000_0000 != 0 && ch & 0x0200_0000 == 0 {
                 // readable, not discardable
                 data.push(va..va + vsize);
+                if ch & 0x8000_0000 != 0 {
+                    rw.push(va..va + vsize);
+                }
             }
         }
         if text.is_empty() || exc_size == 0 {
             return Err("no code section or exception directory".into());
         }
         let pdata = std::slice::from_raw_parts((base + exc_rva) as *const [u32; 3], exc_size / 12);
-        Ok(Image { base, text, data, pdata, leas: Default::default() })
+        Ok(Image { base, text, data, rw, pdata, leas: Default::default() })
     }
 
     fn bytes(&self, r: &Range<usize>) -> &'static [u8] {

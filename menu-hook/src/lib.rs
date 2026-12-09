@@ -23,6 +23,7 @@ mod filters;
 mod jobs;
 mod progress;
 mod pcvalue;
+mod place;
 mod plugins;
 mod recent;
 mod scan;
@@ -261,7 +262,8 @@ unsafe extern "win64" fn plugin_registry_hook(out: *mut RVec) -> *mut RVec {
             return out;
         }
     };
-    let extra = our_commands(validate);
+    let mut extra = our_commands(validate);
+    extra.push(place::desc(validate));
     let n = v.len + extra.len();
     let buf = pc_alloc(n * std::mem::size_of::<CommandDesc>(), 8) as *mut CommandDesc;
     if buf.is_null() {

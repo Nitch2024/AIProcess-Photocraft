@@ -1,7 +1,7 @@
 //! Keeps the plug-in's temporary files out of File > Open Recent.
 //!
-//! To add a filter's result as a layer, the result PNG is opened as a temporary tab
-//! (automation can't place files), and PhotoCraft records every opened file in its
+//! Only used when `steppe.place` (place.rs) isn't available: then the result PNG is
+//! opened as a temporary tab to add it as a layer, and PhotoCraft records every opened file in its
 //! recent list. Nothing in PhotoCraft's automation removes one entry, so after a run
 //! we remove our own entries ourselves:
 //!  * in memory, on the UI thread (frame hook): find the recent-files list in the App
@@ -34,7 +34,7 @@ fn norm(s: &str) -> String {
 }
 
 /// One of the plug-in's temporary files?
-fn is_ours(path: &str) -> bool {
+pub(crate) fn is_ours(path: &str) -> bool {
     let dir = norm(&crate::upscale::work_dir().display().to_string());
     let p = norm(path);
     let Some(name) = p.strip_prefix(&dir).and_then(|r| r.strip_prefix('\\')) else { return false };
@@ -102,7 +102,8 @@ unsafe fn list_at(field: usize, stride: usize, opened: &str) -> Option<Vec<Strin
 /// struct and removes our entries. PhotoCraft keeps more than one copy of its
 /// preferences (the live one and the last-saved one it compares against), so every
 /// list that still holds the file is cleaned, provided it looks like a recent list:
-/// at least half of its other entries are in the saved recent list. The temporary tab
+/// it shares an entry with the saved recent list (files opened since the last save
+/// are not there yet, so a long session's list can be mostly new entries). The temporary tab
 /// is already closed at this point, so the open-documents list no longer holds it.
 unsafe fn clean_memory(app: *mut u8, opened: &str, saved: &[String]) -> Result<usize, String> {
     const SEARCH: usize = 0x10000; // App is ~0x6000 bytes in the build this was written for
@@ -117,7 +118,7 @@ unsafe fn clean_memory(app: *mut u8, opened: &str, saved: &[String]) -> Result<u
                 if let Some(entries) = list_at(base + off, stride, opened) {
                     let others: Vec<&String> = entries.iter().filter(|e| !is_ours(e)).collect();
                     let matched = others.iter().filter(|e| saved.contains(e)).count();
-                    let recent_like = others.is_empty() || matched * 2 >= others.len();
+                    let recent_like = others.is_empty() || saved.is_empty() || matched > 0;
                     crate::log(&format!(
                         "recent files: candidate app+{off:#x} ({stride}-byte entries, {} entries, {matched} saved){}",
                         entries.len(),

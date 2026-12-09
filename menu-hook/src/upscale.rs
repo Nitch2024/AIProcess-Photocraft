@@ -5,8 +5,9 @@
 //!  2. export the flattened document to PNG (`app.save` into the automation folder);
 //!  3. run the filter's command, turning sd-cli progress bars into status bar progress;
 //!  4. resize the document to the result's size and add the result as a new top layer
-//!     (opened as a temporary tab and copied in with Apply Image, because automation
-//!     can't place files by path; the tab is closed afterwards).
+//!     (placed with our `steppe.place` command, place.rs, so nothing is opened; if that
+//!     isn't available, opened as a temporary tab, copied in and closed, and the tab's
+//!     entry removed from Open Recent, recent.rs).
 //! Every temporary file is deleted at the end, whatever the outcome.
 
 use crate::filters::Filter;
@@ -231,7 +232,7 @@ fn run(filter: &Filter, values: &serde_json::Map<String, Value>) -> Res<()> {
         .filter_map(|o| values.get(&o.name).and_then(|v| v.as_str()).map(String::from))
         .collect();
     let layer = if picks.is_empty() { filter.layer_name.clone() } else { format!("{} ({})", filter.layer_name, picks.join(", ")) };
-    apply_in_place(&mut pc, &doc, &dst, &layer)
+    apply_result(&mut pc, &doc, &dst, &layer)
 }
 
 /// Adds `result` to the document as a new layer, first resizing the document (all its
@@ -258,9 +259,61 @@ fn export_flat(pc: &mut Control, path: &Path) -> Res<()> {
     if let Some(i) = src_idx {
         let _ = pc.exec("document.activate", json!({ "document": i }));
     }
-    crate::recent::request_cleanup(path); // keep the temporary file out of Open Recent
     saved?;
     closed.map(|_| ())
+}
+
+/// Width and height of a PNG, from its IHDR chunk.
+fn png_size(path: &Path) -> Res<(u64, u64)> {
+    let mut head = [0u8; 24];
+    use std::io::Read;
+    std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).map_err(|e| format!("can't read {} ({e})", path.display()))?;
+    if &head[12..16] != b"IHDR" {
+        return Err(format!("{} is not a PNG", path.display()));
+    }
+    let n = |i: usize| u32::from_be_bytes(head[i..i + 4].try_into().unwrap()) as u64;
+    Ok((n(16), n(20)))
+}
+
+/// Adds `result` to the document as a new layer: `apply_place` when our place command is
+/// available (nothing is opened, so nothing reaches Open Recent), else `apply_in_place`.
+fn apply_result(pc: &mut Control, doc: &Value, result: &Path, layer_name: &str) -> Res<()> {
+    if crate::place::available() {
+        apply_place(pc, doc, result, layer_name)
+    } else {
+        apply_in_place(pc, doc, result, layer_name)
+    }
+}
+
+/// Places `result` in the document with `steppe.place` (place.rs), first resizing the
+/// document to the result's size.
+fn apply_place(pc: &mut Control, doc: &Value, result: &Path, layer_name: &str) -> Res<()> {
+    let docs = pc.documents()?;
+    let key = |d: &Value| (d["path"].clone(), d["name"].clone());
+    let matches: Vec<usize> = docs.iter().enumerate().filter(|(_, d)| key(d) == key(doc)).map(|(i, _)| i).collect();
+    if matches.len() != 1 {
+        return Err(format!("can't tell which tab '{}' is ({} tabs match)", doc["name"].as_str().unwrap_or("?"), matches.len()));
+    }
+    let src = &docs[matches[0]];
+    pc.exec("document.activate", json!({ "document": matches[0] }))?;
+    let (w, h) = png_size(result)?;
+    if (src["width"].as_u64(), src["height"].as_u64()) != (Some(w), Some(h)) {
+        pc.exec("image.imageSize", json!({ "width": w, "height": h }))?;
+    }
+    let count = |pc: &mut Control| -> Res<usize> { Ok(pc.exec("layer.list", json!({}))?["layers"].as_array().map_or(0, |l| l.len())) };
+    let layers = count(pc)?;
+    let placed = pc.exec("steppe.place", json!({ "path": result, "fit": false, "scale": 100, "smartObject": false }))?;
+    crate::log(&format!("place: {placed}"));
+    // The place may run as a background job: wait for its layer.
+    let start = Instant::now();
+    while count(pc)? <= layers {
+        if start.elapsed() > Duration::from_secs(120) {
+            return Err("the result was not placed".into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    pc.exec("layer.renameLayer", json!({ "name": layer_name }))?;
+    Ok(())
 }
 
 fn apply_in_place(pc: &mut Control, doc: &Value, result: &Path, layer_name: &str) -> Res<()> {
