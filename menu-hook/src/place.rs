@@ -22,21 +22,59 @@ const DESC: usize = std::mem::size_of::<CommandDesc>();
 pub const ID: &str = "steppe.place";
 pub const PARAMS: &str = r##"{"path":str,"scale":%?,"fit":bool?,"smartObject":bool?,"center":[x,y]?}"##;
 
+/// PhotoCraft's command registry: (address of the first record, number of records).
+static REGISTRY: OnceLock<Option<(usize, usize)>> = OnceLock::new();
+
+fn registry() -> Option<(usize, usize)> {
+    *REGISTRY.get_or_init(|| match unsafe { find() } {
+        Ok(r) => {
+            crate::log(&format!("registry: {} commands at {:#x}", r.1, r.0));
+            Some(r)
+        }
+        Err(e) => {
+            crate::log(&format!("registry: not found ({e}); results are opened instead, and the menu entries stay enabled"));
+            None
+        }
+    })
+}
+
+/// The address of the registry record for `id`.
+fn record(id: &str) -> Option<usize> {
+    let (ptr, len) = registry()?;
+    let all = crate::jobs::read_bytes(ptr, len * DESC)?;
+    all.chunks_exact(DESC).position(|rec| rec_id(rec).as_deref() == Some(id)).map(|i| ptr + i * DESC)
+}
+
 static PLACE: OnceLock<Option<usize>> = OnceLock::new();
 
 /// file.placeEmbedded's handler, found once.
 fn place_handler() -> Option<HandlerFn> {
-    let h = *PLACE.get_or_init(|| match unsafe { find() } {
-        Ok(h) => {
-            crate::log(&format!("place: file.placeEmbedded handler at {h:#x}"));
-            Some(h)
-        }
-        Err(e) => {
-            crate::log(&format!("place: file.placeEmbedded not found ({e}); results are opened instead"));
-            None
-        }
-    });
+    let h = *PLACE.get_or_init(|| record("file.placeEmbedded").map(|r| unsafe { *((r + 0x48) as *const usize) }));
     h.map(|h| unsafe { std::mem::transmute::<usize, HandlerFn>(h) })
+}
+
+/// Our menu entries borrow plug-in commands' "enabled" check, which is always on. Gives
+/// them Image > Image Size's instead (a document is open), so they grey out like
+/// PhotoCraft's own filters when no document is open. Runs once, on the UI thread.
+pub fn grey_without_document() {
+    static DONE: OnceLock<()> = OnceLock::new();
+    DONE.get_or_init(|| unsafe {
+        let Some(enabled) = record("image.imageSize").map(|r| *((r + 0x40) as *const usize)) else {
+            crate::log("registry: image.imageSize not found; the menu entries stay enabled");
+            return;
+        };
+        let Some((ptr, len)) = registry() else { return };
+        let mut n = 0;
+        for i in 0..len {
+            let rec = ptr + i * DESC;
+            let Some(head) = crate::jobs::read_bytes(rec, DESC) else { continue };
+            if rec_id(&head).is_some_and(|id| id.starts_with("steppe.") && id != ID) {
+                *((rec + 0x40) as *mut usize) = enabled;
+                n += 1;
+            }
+        }
+        crate::log(&format!("registry: {n} menu entries now need an open document"));
+    });
 }
 
 /// Whether `steppe.place` can place files (looks the handler up if needed).
@@ -72,7 +110,7 @@ fn rec_id(rec: &[u8]) -> Option<String> {
 }
 
 /// Scans the writable sections for the registry's Vec<CommandSpec> header.
-unsafe fn find() -> Result<usize, String> {
+unsafe fn find() -> Result<(usize, usize), String> {
     let img = crate::scan::Image::current(crate::EXE_BASE)?;
     let mut lists = 0;
     for r in &img.rw {
@@ -91,21 +129,10 @@ unsafe fn find() -> Result<usize, String> {
             }
             let Some(all) = crate::jobs::read_bytes(ptr, len * DESC) else { continue };
             lists += 1;
-            let mut place = None;
-            let mut plugin_list = false;
-            for rec in all.chunks_exact(DESC) {
-                match rec_id(rec).as_deref() {
-                    Some("file.placeEmbedded") => place = Some(word(rec, 0x48)),
-                    Some("plugin.list") => plugin_list = true,
-                    _ => {}
-                }
-            }
-            if let (Some(h), true) = (place, plugin_list) {
-                let text = img.base..img.base + 0x4000_0000;
-                if !text.contains(&h) {
-                    return Err(format!("handler {h:#x} is outside photocraft.exe"));
-                }
-                return Ok(h);
+            let ids: Vec<Option<String>> = all.chunks_exact(DESC).map(rec_id).collect();
+            let has = |want: &str| ids.iter().any(|id| id.as_deref() == Some(want));
+            if has("file.placeEmbedded") && has("plugin.list") {
+                return Ok((ptr, len));
             }
         }
     }

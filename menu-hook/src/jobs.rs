@@ -150,6 +150,7 @@ unsafe extern "win64" fn frame_hook(app: *mut u8, ctx: *mut c_void) -> usize {
     crate::plugins::note_ui_thread();
     if !app.is_null() {
         crate::recent::on_frame(app);
+        crate::place::grey_without_document();
     }
     if !DISABLED && !app.is_null() {
         if CHOSEN.is_none() {
